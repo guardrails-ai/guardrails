@@ -147,6 +147,7 @@ class AsyncGuard(Guard, Generic[OT]):
         prompt_params: Optional[Dict] = None,
         num_reasks: Optional[int] = None,
         messages: Optional[List[Dict]] = None,
+        reask_messages: Optional[List[Dict]] = None,
         metadata: Optional[Dict],
         full_schema_reask: Optional[bool] = None,
         **kwargs,
@@ -157,6 +158,11 @@ class AsyncGuard(Guard, Generic[OT]):
     ]:
         self._fill_validator_map()
         self._fill_validators()
+        self._fill_exec_opts(
+            num_reasks=num_reasks,
+            messages=messages,
+            reask_messages=reask_messages,
+        )
         metadata = metadata or {}
         if not llm_output and llm_api and not (messages):
             raise RuntimeError("'messages' must be provided in order to call an LLM!")
