@@ -4,6 +4,7 @@ import pytest
 from guardrails.utils.parsing_utils import (
     get_code_block,
     has_code_block,
+    parse_fragment,
     prune_extra_keys,
 )
 
@@ -191,3 +192,19 @@ with open(
 def test_prune_extra_keys(schema, payload, pruned_payload):
     actual = prune_extra_keys(payload, schema)
     assert actual == pruned_payload
+
+
+@pytest.mark.parametrize(
+    "fragment,expected_output",
+    [
+        ('{"a": "{"}', {"a": "{"}),
+        ('{"a": "["}', {"a": "["}),
+        ('{"a": "x\\"{", "b": [1', {"a": 'x"{', "b": [1]}),
+        ('{"a": "{x", "b": [1, 2', {"a": "{x", "b": [1, 2]}),
+        ('{"a": "x", "b": [1, 2', {"a": "x", "b": [1, 2]}),
+    ],
+)
+def test_parse_fragment_ignores_brackets_in_strings(fragment, expected_output):
+    parsed, error = parse_fragment(fragment)
+    assert error is None
+    assert parsed == expected_output
