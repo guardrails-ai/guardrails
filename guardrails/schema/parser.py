@@ -22,7 +22,7 @@ def get_value_from_path(
     value = object
     for elem in path_elems:
         obj_value = safe_get(value, elem)
-        if not obj_value and elem.isnumeric():
+        if obj_value is None and elem.isnumeric():
             # value was empty but the key may be an array index
             value = safe_get(value, int(elem))
         else:
