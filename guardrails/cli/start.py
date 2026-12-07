@@ -74,10 +74,21 @@ def start(
 
         start_api(env, config, port)
     else:
-        start_api(
-            env=env,
-            config=config,
-            port=port,
-            env_override=env_override,
-            middleware=middleware,
-        )  # type: ignore
+        import inspect
+
+        sig = inspect.signature(start_api)
+        call_kwargs = {
+            "env": env,
+            "config": config,
+            "port": port,
+            "env_override": env_override,
+            "middleware": middleware,
+        }
+        if not any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in sig.parameters.values()
+        ):
+            call_kwargs = {
+                k: v for k, v in call_kwargs.items() if k in sig.parameters
+            }
+        start_api(**call_kwargs)  # type: ignore
