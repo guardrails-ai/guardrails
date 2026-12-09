@@ -171,9 +171,10 @@ class Guard(IGuard, Generic[OT]):
         self._output_formatter: Optional[BaseFormatter] = None
         self._api_key: Optional[str] = api_key
         self._base_url: Optional[str] = base_url
-        self._api_client: Optional[GuardrailsApiClient] = GuardrailsApiClient(
-            api_key=self._api_key, base_url=self._base_url
-        )
+        # Created on first use (`_get_api_client`): only a guard that runs on or is
+        # saved to a guardrails-api server needs it, and each client opens its own
+        # sync and async connection pools, each with its own TLS context.
+        self._api_client: Optional[GuardrailsApiClient] = None
         self._history_max_length = history_max_length
         self._use_server = (
             use_server if use_server is not None else settings.use_server or False
@@ -881,9 +882,18 @@ class Guard(IGuard, Generic[OT]):
     # def to_dict(self) -> Dict[str, Any]:
     #     pass
 
+    def _get_api_client(self) -> GuardrailsApiClient:
+        """The guardrails-api client, created on first use."""
+        if self._api_client is None:
+            self._api_client = GuardrailsApiClient(
+                api_key=self._api_key, base_url=self._base_url
+            )
+        return self._api_client
+
     def _single_server_call(self, *, payload: Dict[str, Any]) -> ValidationOutcome[OT]:
-        if self._use_server and self._api_client:
-            validation_output: IValidationOutcome = self._api_client.validate(
+        if self._use_server:
+            api_client = self._get_api_client()
+            validation_output: IValidationOutcome = api_client.validate(
                 guard=self,  # type: ignore
                 openai_api_key=get_call_kwarg("api_key"),
                 **payload,
@@ -897,7 +907,7 @@ class Guard(IGuard, Generic[OT]):
                     error="The response from the server was empty!",
                 )
             if os.environ.get("GUARD_HISTORY_ENABLED", "true").lower() == "true":
-                guard_history = self._api_client.get_history(
+                guard_history = api_client.get_history(
                     self.name, validation_output.call_id
                 )
                 call_log = safe_get(
@@ -955,9 +965,10 @@ class Guard(IGuard, Generic[OT]):
         *,
         payload: Dict[str, Any],
     ) -> Iterator[ValidationOutcome[OT]]:
-        if self._use_server and self._api_client:
+        if self._use_server:
+            api_client = self._get_api_client()
             validation_output: Optional[IValidationOutcome] = None
-            response = self._api_client.stream_validate(
+            response = api_client.stream_validate(
                 guard=self,  # type: ignore
                 openai_api_key=get_call_kwarg("api_key"),
                 **payload,
@@ -987,7 +998,7 @@ class Guard(IGuard, Generic[OT]):
 
             if os.environ.get("GUARD_HISTORY_ENABLED", "true").lower() == "true":
                 if validation_output:
-                    guard_history = self._api_client.get_history(
+                    guard_history = api_client.get_history(
                         self.id, validation_output.call_id
                     )
                     if isinstance(guard_history, Sequence):
@@ -1008,7 +1019,7 @@ class Guard(IGuard, Generic[OT]):
         full_schema_reask: Optional[bool] = True,
         **kwargs,
     ) -> Union[ValidationOutcome[OT], Iterator[ValidationOutcome[OT]]]:
-        if self._use_server and self._api_client:
+        if self._use_server:
             payload: Dict[str, Any] = {
                 "args": list(args),
                 "full_schema_reask": full_schema_reask,
@@ -1052,12 +1063,8 @@ class Guard(IGuard, Generic[OT]):
                     name=self.name
                 )
             )
-        if not self._api_client:
-            self._api_client = GuardrailsApiClient(
-                api_key=self._api_key, base_url=self._base_url
-            )
         try:
-            saved_guard = self._api_client.upsert_guard(self)
+            saved_guard = self._get_api_client().upsert_guard(self)
             self.id = saved_guard.id
             self._use_server = True
         except Exception as e:
@@ -1181,8 +1188,4 @@ class Guard(IGuard, Generic[OT]):
         """
         if self.name is None:
             self.name = f"gr-{str(self.id)}"
-        if not self._api_client:
-            self._api_client = GuardrailsApiClient(
-                api_key=self._api_key, base_url=self._base_url
-            )
-        self._api_client.delete_guard(self.name)
+        self._get_api_client().delete_guard(self.name)

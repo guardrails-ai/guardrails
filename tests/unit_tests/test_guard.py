@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 import pytest
 
@@ -626,6 +627,56 @@ class TestSaveGuard:
         guard.save()
 
         assert guard._api_client.upsert_guard.call_count == 1
+
+
+class TestApiClientCreation:
+    """The guardrails-api client is created only when a guard uses a server."""
+
+    @patch("guardrails.guard.GuardrailsApiClient")
+    def test_local_guard_creates_no_api_client(self, mock_api_client):
+        guard = Guard()
+
+        outcome = guard.validate("hello")
+
+        assert outcome.validation_passed is True
+        mock_api_client.assert_not_called()
+
+    @patch("guardrails.guard.GuardrailsApiClient")
+    def test_api_client_is_created_once_on_first_use(self, mock_api_client):
+        guard = Guard(
+            name="test-guard",
+            api_key="test-key",
+            base_url="https://test.api.com",
+            use_server=True,
+        )
+        mock_api_client.assert_not_called()
+
+        guard.save()
+        guard.save()
+
+        mock_api_client.assert_called_once_with(
+            api_key="test-key", base_url="https://test.api.com"
+        )
+        assert guard._api_client.upsert_guard.call_count == 2
+
+    @patch("guardrails.guard.GuardrailsApiClient")
+    def test_server_validation_uses_the_api_client(self, mock_api_client, monkeypatch):
+        monkeypatch.setenv("GUARD_HISTORY_ENABLED", "false")
+        mock_api_client.return_value.validate.return_value = SimpleNamespace(
+            call_id="call-1",
+            raw_llm_output="hello",
+            validated_output="hello",
+            validation_passed=True,
+            validation_summaries=[],
+        )
+        guard = Guard(name="test-guard", use_server=True)
+
+        outcome = guard.validate("hello")
+
+        assert outcome.validated_output == "hello"
+        assert outcome.validation_passed is True
+        mock_api_client.assert_called_once()
+        mock_api_client.return_value.validate.assert_called_once()
 
 
 class TestConfigureExtended:
