@@ -350,11 +350,8 @@ def coerce_property(
                 payload = coerce_property(payload, sub_schema)
 
         else:
-            factored_schema = {**schema}
-            factored_schema.pop("allOf")
             for sub_schema in all_of:
-                factored_schema = {**schema, **sub_schema}
-            payload = coerce_property(payload, factored_schema)
+                payload = coerce_property(payload, sub_schema)
 
     ### Object Schema ###
     properties: Dict[str, Any] = schema.get("properties", {})

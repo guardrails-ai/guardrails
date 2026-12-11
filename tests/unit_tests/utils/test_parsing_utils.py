@@ -2,6 +2,7 @@ import json
 import pytest
 
 from guardrails.utils.parsing_utils import (
+    coerce_types,
     get_code_block,
     has_code_block,
     prune_extra_keys,
@@ -191,3 +192,31 @@ with open(
 def test_prune_extra_keys(schema, payload, pruned_payload):
     actual = prune_extra_keys(payload, schema)
     assert actual == pruned_payload
+
+
+@pytest.mark.parametrize(
+    "schema,payload,expected",
+    [
+        (
+            {
+                "type": "object",
+                "allOf": [{"properties": {"a": {"type": "integer"}}}],
+            },
+            {"a": "5"},
+            {"a": 5},
+        ),
+        (
+            {
+                "type": "object",
+                "allOf": [
+                    {"properties": {"a": {"type": "integer"}}},
+                    {"properties": {"b": {"type": "number"}}},
+                ],
+            },
+            {"a": "5", "b": "1.5"},
+            {"a": 5, "b": 1.5},
+        ),
+    ],
+)
+def test_coerce_types_all_of_without_conditionals(schema, payload, expected):
+    assert coerce_types(payload, schema) == expected
