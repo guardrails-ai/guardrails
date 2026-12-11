@@ -89,6 +89,23 @@ def test_get_chunks_from_text_char():
     assert chunks[4] == "s t ."
 
 
+class MockWordTokenizer:
+    def encode(self, text):
+        self.vocab = text.split(" ")
+        return list(range(len(self.vocab)))
+
+    def decode(self, tokens):
+        return "".join(self.vocab[token] for token in tokens)
+
+
+def test_get_chunks_from_text_token(monkeypatch):
+    monkeypatch.setattr("tiktoken.get_encoding", lambda _: MockWordTokenizer())
+    chunks = get_chunks_from_text(
+        "one two three four five", chunk_strategy="token", chunk_size=2, chunk_overlap=0
+    )
+    assert chunks == ["one two", "three four", "five"]
+
+
 def test_get_chunks_from_text_invalid_strategy():
     with pytest.raises(ValueError):
         get_chunks_from_text(
