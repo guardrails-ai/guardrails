@@ -89,6 +89,17 @@ def test_get_chunks_from_text_char():
     assert chunks[4] == "s t ."
 
 
+@pytest.mark.parametrize("chunk_overlap", [4, 5])
+def test_get_chunks_from_text_overlap_not_smaller_than_size(chunk_overlap):
+    with pytest.raises(ValueError, match="chunk_overlap must be smaller"):
+        get_chunks_from_text(
+            "This is a test.",
+            chunk_strategy="char",
+            chunk_size=4,
+            chunk_overlap=chunk_overlap,
+        )
+
+
 def test_get_chunks_from_text_invalid_strategy():
     with pytest.raises(ValueError):
         get_chunks_from_text(
