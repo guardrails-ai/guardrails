@@ -140,6 +140,9 @@ def get_chunks_from_text(
             between chunks.
     """
 
+    if chunk_overlap >= chunk_size:
+        raise ValueError("chunk_overlap must be smaller than chunk_size.")
+
     nltk_error = (
         "nltk is required for sentence splitting. Please install it using "
         "`poetry add nltk`"
