@@ -25,9 +25,9 @@ def get_value_from_path(
     value = object
     for elem in path_elems:
         obj_value = safe_get(value, elem, _MISSING)
-        if obj_value is _MISSING and elem.isnumeric():
-            # key was absent, so the key may be an array index
-            value = safe_get(value, int(elem))
+        if obj_value is _MISSING:
+            # key was absent; if numeric it may be an array index
+            value = safe_get(value, int(elem)) if elem.isnumeric() else None
         else:
             value = obj_value
 
