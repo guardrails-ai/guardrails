@@ -5,6 +5,9 @@ from guardrails.types.simple import SimpleTypes
 from guardrails.utils.safe_get import safe_get
 
 
+_MISSING = object()
+
+
 ### Reading and Writing Payloads by JSON Path ###
 def get_value_from_path(
     object: Optional[Union[str, List[Any], Dict[Any, Any]]], property_path: str
@@ -21,10 +24,10 @@ def get_value_from_path(
 
     value = object
     for elem in path_elems:
-        obj_value = safe_get(value, elem)
-        if not obj_value and elem.isnumeric():
-            # value was empty but the key may be an array index
-            value = safe_get(value, int(elem))
+        obj_value = safe_get(value, elem, _MISSING)
+        if obj_value is _MISSING:
+            # key was absent; if numeric it may be an array index
+            value = safe_get(value, int(elem)) if elem.isnumeric() else None
         else:
             value = obj_value
 

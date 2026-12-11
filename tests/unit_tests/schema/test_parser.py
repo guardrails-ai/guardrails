@@ -35,6 +35,12 @@ def test_get_value_from_path(path: str, expected_value: Any):
     assert actual_value == expected_value
 
 
+def test_get_value_from_path_missing_and_falsy_numeric():
+    assert get_value_from_path({}, "$.missing") is None
+    assert get_value_from_path({}, "$.missing.nested") is None
+    assert get_value_from_path({"0": False, 0: True}, "$.0") is False
+
+
 @pytest.mark.parametrize(
     "existing_value,path,write_value,expected_value",
     [
