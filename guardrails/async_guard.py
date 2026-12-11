@@ -484,9 +484,10 @@ class AsyncGuard(Guard, Generic[OT]):
     ) -> AsyncIterator[ValidationOutcome[OT]]:
         # TODO: Once server side supports async streaming, this function will need to
         # yield async generators, not generators
-        if self._api_client:
+        if self._use_server:
+            api_client = self._get_api_client()
             validation_output: Optional[IValidationOutcome] = None
-            response = self._api_client.stream_validate(
+            response = api_client.stream_validate(
                 guard=self,  # type: ignore
                 openai_api_key=get_call_kwarg("api_key"),
                 **payload,
