@@ -162,8 +162,8 @@ def get_chunks_from_text(
     elif chunk_strategy == "token":
         if tiktoken is None:
             raise ImportError(tiktoken_error)
-        # FIXME is this the correct way to use tiktoken?
-        atomic_chunks = tiktoken(text)  # type: ignore
+        encoding = tiktoken.get_encoding("cl100k_base")
+        atomic_chunks = [encoding.decode([token]) for token in encoding.encode(text)]
     elif chunk_strategy == "full":
         atomic_chunks = [text]
     else:
