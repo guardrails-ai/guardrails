@@ -203,7 +203,8 @@ def gen_object(schema: Dict[str, Any]) -> Dict[str, Any]:
     value = {}
     properties: Dict[str, Any] = schema.get("properties", {})
     for k, v in properties.items():
-        value[k] = _generate_example(v, property_name=k)
+        if v is not False:
+            value[k] = _generate_example(v, property_name=k)
 
     return value
 
@@ -304,8 +305,11 @@ def evaluate_all_of(
 
 
 def _generate_example(
-    json_schema: Dict[str, Any], *, property_name: Optional[str] = None
+    json_schema: Union[Dict[str, Any], bool], *, property_name: Optional[str] = None
 ) -> Any:
+    if isinstance(json_schema, bool):
+        return None
+
     # Apply base schema
     schema_type = json_schema.get("type")
     const = json_schema.get("const")

@@ -315,8 +315,12 @@ def coerce_to_type(
 
 
 def coerce_property(
-    payload: Union[str, List[Any], Dict[str, Any], Any], schema: Dict[str, Any]
+    payload: Union[str, List[Any], Dict[str, Any], Any],
+    schema: Union[Dict[str, Any], bool],
 ) -> Union[str, List[Any], Dict[str, Any]]:
+    if isinstance(schema, bool):
+        return payload
+
     schema_type = schema.get("type")
     if schema_type:
         payload = coerce_to_type(payload, schema_type)
