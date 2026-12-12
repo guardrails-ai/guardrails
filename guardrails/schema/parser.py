@@ -71,7 +71,7 @@ def write_value_to_path(
 
 ### Reading and Manipulating JSON Schemas ###
 def _get_all_paths(
-    json_schema: Dict[str, Any],
+    json_schema: Union[Dict[str, Any], bool],
     *,
     paths: Optional[Set[str]] = None,
     json_path: str = "$",
@@ -80,6 +80,11 @@ def _get_all_paths(
         paths = set()
     # Append the parent path for this iteration
     paths.add(json_path)
+
+    if isinstance(json_schema, bool):
+        if json_schema:
+            paths.add(f"{json_path}.*")
+        return paths
 
     # Object Schema
     schema_properties: Dict[str, Any] = json_schema.get("properties", {})

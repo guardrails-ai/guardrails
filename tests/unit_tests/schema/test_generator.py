@@ -1,6 +1,12 @@
 from decimal import Decimal
 import pytest
-from guardrails.schema.generator import gen_num
+from guardrails.schema.generator import gen_num, generate_example
+
+
+def test_generate_example_with_boolean_property_schemas():
+    schema = {"type": "object", "properties": {"allowed": True, "forbidden": False}}
+
+    assert generate_example(schema) == {"allowed": None}
 
 
 @pytest.mark.parametrize(
