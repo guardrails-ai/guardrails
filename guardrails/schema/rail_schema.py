@@ -1,7 +1,7 @@
 import jsonref
 from dataclasses import dataclass
 from string import Template
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
 from lxml import etree as ET
 from lxml.etree import _Element, Element, SubElement, XMLParser
 from xml.etree.ElementTree import canonicalize
@@ -38,6 +38,96 @@ def parse_on_fail_handlers(element: _Element) -> Dict[str, OnFailAction]:
     return on_fail_handlers
 
 
+def _normalize_on_fail_name(name: str) -> str:
+    """Normalize validator names so that separator differences are ignored.
+
+    RAIL users name an on-fail handler after a validator's `rail_alias`, but
+    the same validator can be spelled with hyphens, underscores, or a
+    namespace (`guardrails/detect_pii`). Removing the separators makes every
+    spelling comparable.
+    """
+    return name.strip().casefold().replace("/", "").replace("_", "").replace("-", "")
+
+
+def _resolve_on_fail_handlers(
+    element: _Element,
+    validators: List[Validator],
+    on_fail_handlers: Dict[str, OnFailAction],
+) -> Set[str]:
+    """Bind on-fail handlers to the validators they name.
+
+    Returns the raw handler names (the part after `on-fail-`) that matched a
+    declared validator. Raises a ValueError when a handler is ambiguous or
+    when two handlers for the same validator disagree on the action.
+    """
+    # Without declared validators every on-fail attribute is inert (legacy
+    # `format=` elements and <choice>); keep them accepted as before.
+    if not validators:
+        return set()
+
+    resolved: List[Optional[Tuple[str, OnFailAction]]] = [None] * len(validators)
+    matched_names: Set[str] = set()
+
+    grouped_handlers: Dict[str, List[Tuple[str, OnFailAction]]] = {}
+    for raw_name, action in on_fail_handlers.items():
+        normalized_name = _normalize_on_fail_name(raw_name)
+        grouped_handlers.setdefault(normalized_name, []).append((raw_name, action))
+
+    for normalized_name, handlers in grouped_handlers.items():
+        handler_names = ", ".join(f"'on-fail-{raw}'" for raw, _ in handlers)
+        actions = {action for _, action in handlers}
+        if len(actions) > 1:
+            raise ValueError(
+                f"Conflicting actions for {handler_names} on element "
+                f"<{element.tag}>: these handlers refer to the same validator."
+            )
+
+        candidates = [
+            index
+            for index, validator in enumerate(validators)
+            if _normalize_on_fail_name(validator.rail_alias) == normalized_name
+        ]
+        if not candidates:
+            candidates = [
+                index
+                for index, validator in enumerate(validators)
+                if _normalize_on_fail_name(validator.rail_alias.split("/")[-1])
+                == normalized_name
+            ]
+        if not candidates:
+            continue
+
+        # Repeated specs of the same validator (e.g. the same validator with
+        # different arguments) are not ambiguous; apply the handler to each.
+        candidate_aliases = {validators[index].rail_alias for index in candidates}
+        if len(candidate_aliases) > 1:
+            aliases = ", ".join(sorted(candidate_aliases))
+            raise ValueError(
+                f"Ambiguous on-fail handler(s) {handler_names} on element "
+                f"<{element.tag}>: matches validators [{aliases}]. "
+                "Use a full validator name to disambiguate."
+            )
+
+        raw_name, action = handlers[0]
+        for index in candidates:
+            previous = resolved[index]
+            if previous is not None and previous[1] != action:
+                raise ValueError(
+                    f"Conflicting on-fail handlers 'on-fail-{previous[0]}' and "
+                    f"'on-fail-{raw_name}' for validator "
+                    f"'{validators[index].rail_alias}' on element <{element.tag}>."
+                )
+            if previous is None:
+                resolved[index] = (raw_name, action)
+        matched_names.update(raw for raw, _ in handlers)
+
+    for index, validator in enumerate(validators):
+        binding = resolved[index]
+        validator.on_fail_descriptor = binding[1] if binding else OnFailAction.NOOP
+
+    return matched_names
+
+
 def get_validators(element: _Element) -> List[Validator]:
     validators_string: str = xml_to_string(element.attrib.get("validators", "")) or ""
     validator_specs = split_on(validators_string, ";")
@@ -47,11 +137,31 @@ def get_validators(element: _Element) -> List[Validator]:
         validator: Validator = get_validator(v)
         if not validator:
             continue
-        on_fail = on_fail_handlers.get(
-            validator.rail_alias.replace("/", "_"), OnFailAction.NOOP
-        )
-        validator.on_fail_descriptor = on_fail
         validators.append(validator)
+
+    matched_handler_names = _resolve_on_fail_handlers(
+        element, validators, on_fail_handlers
+    )
+
+    # Elements without a `validators` attribute (legacy `format=` elements and
+    # <choice>) carry inert on-fail attributes, so only fail loudly when the
+    # element declares which validators the handlers could refer to.
+    if validators_string.strip():
+        unmatched_handler_names = [
+            name for name in on_fail_handlers if name not in matched_handler_names
+        ]
+        if unmatched_handler_names:
+            handler_names = ", ".join(
+                f"'on-fail-{name}'" for name in sorted(unmatched_handler_names)
+            )
+            declared_specs = ", ".join(
+                spec.strip() for spec in validator_specs if spec.strip()
+            )
+            raise ValueError(
+                f"Unrecognized on-fail handler(s) {handler_names} on element "
+                f"<{element.tag}>. Declared validators: [{declared_specs}]."
+            )
+
     return validators
 
 
