@@ -761,6 +761,24 @@ class TestGuardProperties:
         assert guard.output_schema is not None
 
 
+@pytest.mark.parametrize("property_schema", [True, False])
+def test_parse_boolean_property_schema(property_schema):
+    guard = Guard(
+        output_schema={
+            "type": "object",
+            "properties": {"details": property_schema},
+        },
+        use_server=False,
+    )
+    guard.configure(allow_metrics_collection=False)
+
+    result = guard.parse('{"details": {"nested": 42}}', num_reasks=0)
+
+    assert result.validation_passed is property_schema
+    if property_schema:
+        assert result.validated_output == {"details": {"nested": 42}}
+
+
 class TestGuardInitialization:
     """Test various Guard initialization scenarios."""
 

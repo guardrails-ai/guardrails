@@ -315,8 +315,12 @@ def coerce_to_type(
 
 
 def coerce_property(
-    payload: Union[str, List[Any], Dict[str, Any], Any], schema: Dict[str, Any]
+    payload: Union[str, List[Any], Dict[str, Any], Any],
+    schema: Union[Dict[str, Any], bool],
 ) -> Union[str, List[Any], Dict[str, Any]]:
+    if isinstance(schema, bool):
+        return payload
+
     schema_type = schema.get("type")
     if schema_type:
         payload = coerce_to_type(payload, schema_type)
@@ -336,7 +340,9 @@ def coerce_property(
             possible_values.append(coerce_property(payload, sub_schema))
             payload = safe_get(list(filter(None, possible_values)), 0, payload)
 
-    all_of: List[Dict[str, Any]] = schema.get("allOf", [])
+    all_of: List[Dict[str, Any]] = [
+        sub for sub in schema.get("allOf", []) if isinstance(sub, dict)
+    ]
     if all_of:
         if_blocks = [sub for sub in all_of if sub.get("if")]
         if if_blocks:
@@ -353,7 +359,7 @@ def coerce_property(
             factored_schema = {**schema}
             factored_schema.pop("allOf")
             for sub_schema in all_of:
-                factored_schema = {**schema, **sub_schema}
+                factored_schema = {**factored_schema, **sub_schema}
             payload = coerce_property(payload, factored_schema)
 
     ### Object Schema ###

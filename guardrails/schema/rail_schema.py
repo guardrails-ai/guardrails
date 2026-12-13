@@ -1,7 +1,7 @@
 import jsonref
 from dataclasses import dataclass
 from string import Template
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
 from lxml import etree as ET
 from lxml.etree import _Element, Element, SubElement, XMLParser
 from xml.etree.ElementTree import canonicalize
@@ -807,7 +807,7 @@ def build_string_element(
 
 
 def build_element(
-    json_schema: Dict[str, Any],
+    json_schema: Union[Dict[str, Any], bool],
     validator_map: ValidatorMap,
     *,
     json_path: str = "$",
@@ -819,6 +819,9 @@ def build_element(
 ) -> _Element:
     """Takes an XML element Extracts validators to add to the 'validators' list
     and validator_map Returns a JSONSchema."""
+    if isinstance(json_schema, bool):
+        json_schema = {}
+
     attributes = attributes or {}
     schema_type = json_schema.get("type", "object")
 
