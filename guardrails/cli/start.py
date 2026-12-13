@@ -88,6 +88,28 @@ def start(
             p.kind == inspect.Parameter.VAR_KEYWORD
             for p in sig.parameters.values()
         ):
+            defaults = {
+                "env": "",
+                "config": "",
+                "port": 8000,
+                "env_override": False,
+                "middleware": "",
+            }
+            dropped = [k for k in call_kwargs if k not in sig.parameters]
+            for k in dropped:
+                if call_kwargs[k] != defaults[k]:
+                    if k in ("config", "middleware"):
+                        logger.error(
+                            f"[ERROR]: '{k}' is not supported by "
+                            f"guardrails-api=={guardrails_api_version}. "
+                            f"Refusing to start without '{k}'."
+                        )
+                        raise typer.Exit(code=1)
+                    logger.warning(
+                        f"[WARNING]: '{k}' is not supported by "
+                        f"guardrails-api=={guardrails_api_version}. "
+                        f"'{k}' will be ignored."
+                    )
             call_kwargs = {
                 k: v for k, v in call_kwargs.items() if k in sig.parameters
             }
