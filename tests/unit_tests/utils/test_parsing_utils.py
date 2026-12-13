@@ -2,6 +2,7 @@ import json
 import pytest
 
 from guardrails.utils.parsing_utils import (
+    coerce_property,
     get_code_block,
     has_code_block,
     prune_extra_keys,
@@ -191,3 +192,13 @@ with open(
 def test_prune_extra_keys(schema, payload, pruned_payload):
     actual = prune_extra_keys(payload, schema)
     assert actual == pruned_payload
+
+
+@pytest.mark.parametrize("boolean_schema", [True, False])
+def test_coerce_property_ignores_boolean_all_of_members(boolean_schema):
+    schema = {
+        "type": "object",
+        "allOf": [{"properties": {"a": {"type": "integer"}}}, boolean_schema],
+    }
+
+    assert coerce_property({"a": "1"}, schema) == {"a": 1}
