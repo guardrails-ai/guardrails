@@ -1,7 +1,7 @@
 import jsonref
 from dataclasses import dataclass
 from string import Template
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
 from lxml import etree as ET
 from lxml.etree import _Element, Element, SubElement, XMLParser
 from xml.etree.ElementTree import canonicalize
@@ -38,6 +38,115 @@ def parse_on_fail_handlers(element: _Element) -> Dict[str, OnFailAction]:
     return on_fail_handlers
 
 
+def _normalize_on_fail_name(name: str) -> str:
+    """Normalize validator names so that separator differences are ignored.
+
+    RAIL users name an on-fail handler after a validator's `rail_alias`, but
+    the same validator can be spelled with hyphens, underscores, or a
+    namespace (`guardrails/detect_pii`). Removing the separators makes every
+    spelling comparable.
+    """
+    return name.strip().casefold().replace("/", "").replace("_", "").replace("-", "")
+
+
+def _resolve_on_fail_handlers(
+    element: _Element,
+    validators: List[Validator],
+    on_fail_handlers: Dict[str, OnFailAction],
+) -> Set[str]:
+    """Bind on-fail handlers to the validators they name.
+
+    Returns the raw handler names (the part after `on-fail-`) that named a
+    declared validator, either by its full alias or by its un-namespaced last
+    segment (`on-fail-detect-pii` for `guardrails/detect_pii`) when only one
+    declared validator has that segment.
+
+    A handler that names no declared validator, an ambiguous short name, and
+    two handlers that disagree for the same validator are reported with a
+    warning rather than an exception: those RAIL files loaded before (with
+    the handler silently ignored as NOOP), so failing at import would be a
+    breaking change. The warning says which handler was ignored or which
+    action was kept, so a misspelled attribute is no longer silent.
+    """
+    # Without declared validators every on-fail attribute is inert (legacy
+    # `format=` elements and <choice>); keep them accepted as before.
+    if not validators:
+        return set()
+
+    matched_names: Set[str] = set()
+    # Options per validator: (specificity, order, raw_name, action), where
+    # specificity 0 is the full alias and 1 the un-namespaced short name.
+    options: List[List[Tuple[int, int, str, OnFailAction]]] = [[] for _ in validators]
+
+    for order, (raw_name, action) in enumerate(on_fail_handlers.items()):
+        normalized = _normalize_on_fail_name(raw_name)
+        full = [
+            index
+            for index, validator in enumerate(validators)
+            if normalized == _normalize_on_fail_name(validator.rail_alias)
+        ]
+        short = [
+            index
+            for index, validator in enumerate(validators)
+            if normalized
+            == _normalize_on_fail_name(validator.rail_alias.split("/")[-1])
+        ]
+        matching = full or short
+        if not matching:
+            continue
+        candidate_aliases = {validators[index].rail_alias for index in matching}
+        if len(candidate_aliases) > 1:
+            logger.warning(
+                "Ambiguous on-fail handler 'on-fail-%s' on element <%s>: "
+                "it matches validators [%s]; use the full validator name. "
+                "The handler is ignored.",
+                raw_name,
+                element.tag,
+                ", ".join(sorted(candidate_aliases)),
+            )
+            matched_names.add(raw_name)
+            continue
+        matched_names.add(raw_name)
+        for index in matching:
+            specificity = 0 if index in full else 1
+            options[index].append((specificity, order, raw_name, action))
+
+    for index, validator in enumerate(validators):
+        candidates = options[index]
+        if not candidates:
+            validator.on_fail_descriptor = OnFailAction.NOOP
+            continue
+        # Prefer the full alias over a short name, then the spelling the
+        # previous exact lookup would have used (alias with '/' -> '_'), then
+        # document order. That keeps the action a file already ran with.
+        legacy_key = validator.rail_alias.replace("/", "_")
+        candidates.sort(
+            key=lambda option: (
+                option[0],
+                0 if option[2] == legacy_key else 1,
+                option[1],
+            )
+        )
+        _, _, raw_name, action = candidates[0]
+        ignored = [option for option in candidates[1:] if option[3] != action]
+        if ignored:
+            ignored_names = ", ".join(
+                f"'on-fail-{option[2]}' ({option[3].value})" for option in ignored
+            )
+            logger.warning(
+                "Conflicting on-fail handlers for validator '%s' on element "
+                "<%s>: keeping 'on-fail-%s' (%s), ignoring %s.",
+                validator.rail_alias,
+                element.tag,
+                raw_name,
+                action.value,
+                ignored_names,
+            )
+        validator.on_fail_descriptor = action
+
+    return matched_names
+
+
 def get_validators(element: _Element) -> List[Validator]:
     validators_string: str = xml_to_string(element.attrib.get("validators", "")) or ""
     validator_specs = split_on(validators_string, ";")
@@ -47,11 +156,36 @@ def get_validators(element: _Element) -> List[Validator]:
         validator: Validator = get_validator(v)
         if not validator:
             continue
-        on_fail = on_fail_handlers.get(
-            validator.rail_alias.replace("/", "_"), OnFailAction.NOOP
-        )
-        validator.on_fail_descriptor = on_fail
         validators.append(validator)
+
+    matched_handler_names = _resolve_on_fail_handlers(
+        element, validators, on_fail_handlers
+    )
+
+    # Elements without a `validators` attribute (legacy `format=` elements and
+    # <choice>) carry inert on-fail attributes; only warn when the element
+    # declares which validators the handlers could refer to. A warning rather
+    # than an error so a misspelled attribute does not stop an existing RAIL
+    # file from loading.
+    if validators_string.strip():
+        unmatched_handler_names = [
+            name for name in on_fail_handlers if name not in matched_handler_names
+        ]
+        if unmatched_handler_names:
+            handler_names = ", ".join(
+                f"'on-fail-{name}'" for name in sorted(unmatched_handler_names)
+            )
+            declared_specs = ", ".join(
+                spec.strip() for spec in validator_specs if spec.strip()
+            )
+            logger.warning(
+                "Unrecognized on-fail handler(s) %s on element <%s>; "
+                "declared validators: [%s]. The handler(s) are ignored.",
+                handler_names,
+                element.tag,
+                declared_specs,
+            )
+
     return validators
 
 
