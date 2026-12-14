@@ -89,7 +89,7 @@ def start(
             for p in sig.parameters.values()
         ):
             defaults = {
-                "env": "",
+                "env": ".env",
                 "config": "",
                 "port": 8000,
                 "env_override": False,
