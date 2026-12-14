@@ -1,3 +1,4 @@
+import logging
 from typing import Any, Dict
 
 import pytest
@@ -30,6 +31,12 @@ class LocalToxicLanguage(Validator):
 
 @register_validator(name="toxic_language", data_type="string")
 class LocalToxicLanguageShort(Validator):
+    def validate(self, value: Any, metadata: Dict[str, Any]) -> ValidationResult:
+        return PassResult()
+
+
+@register_validator(name="guardrails/detect_pii", data_type="string")
+class LocalDetectPii(Validator):
     def validate(self, value: Any, metadata: Dict[str, Any]) -> ValidationResult:
         return PassResult()
 
@@ -85,6 +92,16 @@ def _validators_by_alias(rail: str) -> Dict[str, Validator]:
             'on-fail-guardrails-toxic-language="exception"',
             OnFailAction.EXCEPTION,
         ),
+        (
+            "guardrails/detect_pii",
+            'on-fail-detect-pii="exception"',
+            OnFailAction.EXCEPTION,
+        ),
+        (
+            "guardrails/detect_pii",
+            'on-fail-detect_pii="reask"',
+            OnFailAction.REASK,
+        ),
         ("regex_match: {'.*'}", 'on-fail-regex-match="fix"', OnFailAction.FIX),
         ("two-words", 'on-fail-two-words="fix"', OnFailAction.FIX),
     ],
@@ -105,17 +122,20 @@ def test_on_fail_defaults_to_noop_without_a_handler():
     assert resolved_validators[0].on_fail_descriptor == OnFailAction.NOOP
 
 
-def test_unmatched_on_fail_handler_raises_and_names_declared_validators():
-    with pytest.raises(ValueError) as exc_info:
-        rail_string_to_schema(_rail_string("two-words", 'on-fail-two-wrd="fix"'))
+def test_unmatched_on_fail_handler_warns_and_names_declared_validators(caplog):
+    with caplog.at_level(logging.WARNING, logger="guardrails-ai"):
+        validators = _validators_by_alias(
+            _rail_string("two-words", 'on-fail-two-wrd="fix"')
+        )
 
-    message = str(exc_info.value)
-    assert "'on-fail-two-wrd'" in message
-    assert "[two-words]" in message
+    assert "Unrecognized on-fail handler(s) 'on-fail-two-wrd'" in caplog.text
+    assert "[two-words]" in caplog.text
+    # The file still loads with the validator's default, as it did before.
+    assert validators["two-words"].on_fail_descriptor == OnFailAction.NOOP
 
 
-def test_all_unmatched_on_fail_handlers_are_listed():
-    with pytest.raises(ValueError) as exc_info:
+def test_all_unmatched_on_fail_handlers_are_listed(caplog):
+    with caplog.at_level(logging.WARNING, logger="guardrails-ai"):
         rail_string_to_schema(
             _rail_string(
                 "valid_length",
@@ -123,25 +143,25 @@ def test_all_unmatched_on_fail_handlers_are_listed():
             )
         )
 
-    message = str(exc_info.value)
-    assert "'on-fail-length-typo'" in message
-    assert "'on-fail-valid-length-typo'" in message
-    assert "[valid_length]" in message
+    assert "'on-fail-length-typo'" in caplog.text
+    assert "'on-fail-valid-length-typo'" in caplog.text
+    assert "[valid_length]" in caplog.text
 
 
-def test_ambiguous_short_name_raises_and_lists_candidates():
-    with pytest.raises(ValueError) as exc_info:
-        rail_string_to_schema(
+def test_ambiguous_short_name_warns_and_is_ignored(caplog):
+    with caplog.at_level(logging.WARNING, logger="guardrails-ai"):
+        validators = _validators_by_alias(
             _rail_string(
                 "a/shared_name; b/shared_name",
                 'on-fail-shared-name="fix"',
             )
         )
 
-    message = str(exc_info.value)
-    assert "'on-fail-shared-name'" in message
-    assert "a/shared_name" in message
-    assert "b/shared_name" in message
+    assert "Ambiguous on-fail handler 'on-fail-shared-name'" in caplog.text
+    assert "a/shared_name" in caplog.text
+    assert "b/shared_name" in caplog.text
+    assert validators["a/shared_name"].on_fail_descriptor == OnFailAction.NOOP
+    assert validators["b/shared_name"].on_fail_descriptor == OnFailAction.NOOP
 
 
 def test_full_alias_match_wins_over_short_name_match():
@@ -158,21 +178,27 @@ def test_full_alias_match_wins_over_short_name_match():
     )
 
 
-def test_conflicting_handler_spellings_raise():
-    with pytest.raises(ValueError) as exc_info:
-        rail_string_to_schema(
+def test_conflicting_handler_spellings_warn_and_keep_the_previous_action(caplog):
+    # The old exact lookup matched 'valid_length'; keep that action and say
+    # that the other spelling was ignored.
+    with caplog.at_level(logging.WARNING, logger="guardrails-ai"):
+        validators = _validators_by_alias(
             _rail_string(
                 "valid_length",
                 'on-fail-valid-length="fix" on-fail-valid_length="reask"',
             )
         )
 
-    assert "Conflicting actions" in str(exc_info.value)
+    assert "Conflicting on-fail handlers" in caplog.text
+    assert "'on-fail-valid-length'" in caplog.text
+    assert validators["valid_length"].on_fail_descriptor == OnFailAction.REASK
 
 
-def test_conflicting_handlers_for_the_same_validator_raise():
-    with pytest.raises(ValueError) as exc_info:
-        rail_string_to_schema(
+def test_conflicting_handlers_for_the_same_validator_keep_the_full_alias(caplog):
+    # The full alias is what the old exact lookup matched for a namespaced
+    # validator, so it wins over the short spelling.
+    with caplog.at_level(logging.WARNING, logger="guardrails-ai"):
+        validators = _validators_by_alias(
             _rail_string(
                 "guardrails/toxic_language",
                 'on-fail-toxic-language="fix" '
@@ -180,7 +206,11 @@ def test_conflicting_handlers_for_the_same_validator_raise():
             )
         )
 
-    assert "Conflicting on-fail handlers" in str(exc_info.value)
+    assert "Conflicting on-fail handlers" in caplog.text
+    assert "'on-fail-toxic-language'" in caplog.text
+    assert (
+        validators["guardrails/toxic_language"].on_fail_descriptor == OnFailAction.REASK
+    )
 
 
 def test_elements_without_validators_keep_inert_on_fail_attributes():

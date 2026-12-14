@@ -56,74 +56,93 @@ def _resolve_on_fail_handlers(
 ) -> Set[str]:
     """Bind on-fail handlers to the validators they name.
 
-    Returns the raw handler names (the part after `on-fail-`) that matched a
-    declared validator. Raises a ValueError when a handler is ambiguous or
-    when two handlers for the same validator disagree on the action.
+    Returns the raw handler names (the part after `on-fail-`) that named a
+    declared validator, either by its full alias or by its un-namespaced last
+    segment (`on-fail-detect-pii` for `guardrails/detect_pii`) when only one
+    declared validator has that segment.
+
+    A handler that names no declared validator, an ambiguous short name, and
+    two handlers that disagree for the same validator are reported with a
+    warning rather than an exception: those RAIL files loaded before (with
+    the handler silently ignored as NOOP), so failing at import would be a
+    breaking change. The warning says which handler was ignored or which
+    action was kept, so a misspelled attribute is no longer silent.
     """
     # Without declared validators every on-fail attribute is inert (legacy
     # `format=` elements and <choice>); keep them accepted as before.
     if not validators:
         return set()
 
-    resolved: List[Optional[Tuple[str, OnFailAction]]] = [None] * len(validators)
     matched_names: Set[str] = set()
+    # Options per validator: (specificity, order, raw_name, action), where
+    # specificity 0 is the full alias and 1 the un-namespaced short name.
+    options: List[List[Tuple[int, int, str, OnFailAction]]] = [[] for _ in validators]
 
-    grouped_handlers: Dict[str, List[Tuple[str, OnFailAction]]] = {}
-    for raw_name, action in on_fail_handlers.items():
-        normalized_name = _normalize_on_fail_name(raw_name)
-        grouped_handlers.setdefault(normalized_name, []).append((raw_name, action))
-
-    for normalized_name, handlers in grouped_handlers.items():
-        handler_names = ", ".join(f"'on-fail-{raw}'" for raw, _ in handlers)
-        actions = {action for _, action in handlers}
-        if len(actions) > 1:
-            raise ValueError(
-                f"Conflicting actions for {handler_names} on element "
-                f"<{element.tag}>: these handlers refer to the same validator."
-            )
-
-        candidates = [
+    for order, (raw_name, action) in enumerate(on_fail_handlers.items()):
+        normalized = _normalize_on_fail_name(raw_name)
+        full = [
             index
             for index, validator in enumerate(validators)
-            if _normalize_on_fail_name(validator.rail_alias) == normalized_name
+            if normalized == _normalize_on_fail_name(validator.rail_alias)
         ]
-        if not candidates:
-            candidates = [
-                index
-                for index, validator in enumerate(validators)
-                if _normalize_on_fail_name(validator.rail_alias.split("/")[-1])
-                == normalized_name
-            ]
-        if not candidates:
+        short = [
+            index
+            for index, validator in enumerate(validators)
+            if normalized
+            == _normalize_on_fail_name(validator.rail_alias.split("/")[-1])
+        ]
+        matching = full or short
+        if not matching:
             continue
-
-        # Repeated specs of the same validator (e.g. the same validator with
-        # different arguments) are not ambiguous; apply the handler to each.
-        candidate_aliases = {validators[index].rail_alias for index in candidates}
+        candidate_aliases = {validators[index].rail_alias for index in matching}
         if len(candidate_aliases) > 1:
-            aliases = ", ".join(sorted(candidate_aliases))
-            raise ValueError(
-                f"Ambiguous on-fail handler(s) {handler_names} on element "
-                f"<{element.tag}>: matches validators [{aliases}]. "
-                "Use a full validator name to disambiguate."
+            logger.warning(
+                "Ambiguous on-fail handler 'on-fail-%s' on element <%s>: "
+                "it matches validators [%s]; use the full validator name. "
+                "The handler is ignored.",
+                raw_name,
+                element.tag,
+                ", ".join(sorted(candidate_aliases)),
             )
-
-        raw_name, action = handlers[0]
-        for index in candidates:
-            previous = resolved[index]
-            if previous is not None and previous[1] != action:
-                raise ValueError(
-                    f"Conflicting on-fail handlers 'on-fail-{previous[0]}' and "
-                    f"'on-fail-{raw_name}' for validator "
-                    f"'{validators[index].rail_alias}' on element <{element.tag}>."
-                )
-            if previous is None:
-                resolved[index] = (raw_name, action)
-        matched_names.update(raw for raw, _ in handlers)
+            matched_names.add(raw_name)
+            continue
+        matched_names.add(raw_name)
+        for index in matching:
+            specificity = 0 if index in full else 1
+            options[index].append((specificity, order, raw_name, action))
 
     for index, validator in enumerate(validators):
-        binding = resolved[index]
-        validator.on_fail_descriptor = binding[1] if binding else OnFailAction.NOOP
+        candidates = options[index]
+        if not candidates:
+            validator.on_fail_descriptor = OnFailAction.NOOP
+            continue
+        # Prefer the full alias over a short name, then the spelling the
+        # previous exact lookup would have used (alias with '/' -> '_'), then
+        # document order. That keeps the action a file already ran with.
+        legacy_key = validator.rail_alias.replace("/", "_")
+        candidates.sort(
+            key=lambda option: (
+                option[0],
+                0 if option[2] == legacy_key else 1,
+                option[1],
+            )
+        )
+        _, _, raw_name, action = candidates[0]
+        ignored = [option for option in candidates[1:] if option[3] != action]
+        if ignored:
+            ignored_names = ", ".join(
+                f"'on-fail-{option[2]}' ({option[3].value})" for option in ignored
+            )
+            logger.warning(
+                "Conflicting on-fail handlers for validator '%s' on element "
+                "<%s>: keeping 'on-fail-%s' (%s), ignoring %s.",
+                validator.rail_alias,
+                element.tag,
+                raw_name,
+                action.value,
+                ignored_names,
+            )
+        validator.on_fail_descriptor = action
 
     return matched_names
 
@@ -144,8 +163,10 @@ def get_validators(element: _Element) -> List[Validator]:
     )
 
     # Elements without a `validators` attribute (legacy `format=` elements and
-    # <choice>) carry inert on-fail attributes, so only fail loudly when the
-    # element declares which validators the handlers could refer to.
+    # <choice>) carry inert on-fail attributes; only warn when the element
+    # declares which validators the handlers could refer to. A warning rather
+    # than an error so a misspelled attribute does not stop an existing RAIL
+    # file from loading.
     if validators_string.strip():
         unmatched_handler_names = [
             name for name in on_fail_handlers if name not in matched_handler_names
@@ -157,9 +178,12 @@ def get_validators(element: _Element) -> List[Validator]:
             declared_specs = ", ".join(
                 spec.strip() for spec in validator_specs if spec.strip()
             )
-            raise ValueError(
-                f"Unrecognized on-fail handler(s) {handler_names} on element "
-                f"<{element.tag}>. Declared validators: [{declared_specs}]."
+            logger.warning(
+                "Unrecognized on-fail handler(s) %s on element <%s>; "
+                "declared validators: [%s]. The handler(s) are ignored.",
+                handler_names,
+                element.tag,
+                declared_specs,
             )
 
     return validators
