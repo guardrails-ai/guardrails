@@ -23,6 +23,7 @@ with open(
 string_schema = {"type": "string"}
 integer_schema = {"type": "integer"}
 float_schema = {"type": "number"}
+boolean_schema = {"type": "boolean"}
 
 
 @pytest.mark.parametrize(
@@ -37,6 +38,26 @@ float_schema = {"type": "number"}
         (integer_schema, "3", 3),
         (integer_schema, 3.1, 3),
         (float_schema, "3", 3.0),
+        (boolean_schema, "true", True),
+        # bool("false") is True, so this used to coerce to the opposite value.
+        (boolean_schema, "false", False),
+        (boolean_schema, "False", False),
+        (boolean_schema, " false ", False),
+        # Not a JSON boolean spelling: left for validation to reject.
+        (boolean_schema, "yes", "yes"),
+        (boolean_schema, 0, False),
+        (boolean_schema, 1, True),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "approved": boolean_schema,
+                    "count": string_schema,
+                },
+            },
+            {"approved": "false", "count": 0},
+            {"approved": False, "count": "0"},
+        ),
         (
             choice_case_json_schema,
             {

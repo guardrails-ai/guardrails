@@ -288,9 +288,20 @@ def coerce_to_type(
             return coerce(payload, list)
         return payload
     elif schema_type == SimpleTypes.BOOLEAN:
-        if not isinstance(payload, bool):
-            return coerce(payload, bool)
-        return payload
+        if isinstance(payload, bool):
+            return payload
+        if isinstance(payload, str):
+            # bool("false") is True in Python, so a model that answers with
+            # the string "false" would be coerced to the opposite value.
+            # Only the two JSON spellings convert; anything else is left
+            # as-is for validation to reject instead of guessing.
+            lowered = payload.strip().lower()
+            if lowered == "true":
+                return True
+            if lowered == "false":
+                return False
+            return payload
+        return coerce(payload, bool)
     elif schema_type == SimpleTypes.INTEGER:
         if not isinstance(payload, int):
             val = coerce(payload, int)
@@ -361,7 +372,9 @@ def coerce_property(
     if properties and isinstance(payload, dict):
         for k, v in properties.items():
             payload_value = payload.get(k)
-            if payload_value:
+            # Falsy values still need coercing (0 to False, 0 to "0"); only
+            # a missing key or an explicit null has nothing to convert.
+            if k in payload and payload_value is not None:
                 payload[k] = coerce_property(payload_value, v)
 
     ### Object Additional Properties ###
@@ -377,7 +390,7 @@ def coerce_property(
         ]
         for prop in additional_properties:
             payload_value = payload.get(prop)
-            if payload_value:
+            if payload_value is not None:
                 payload[prop] = coerce_property(
                     payload_value, additional_properties_schema
                 )
