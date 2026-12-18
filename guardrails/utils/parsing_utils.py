@@ -288,9 +288,18 @@ def coerce_to_type(
             return coerce(payload, list)
         return payload
     elif schema_type == SimpleTypes.BOOLEAN:
-        if not isinstance(payload, bool):
-            return coerce(payload, bool)
-        return payload
+        if isinstance(payload, bool):
+            return payload
+        if isinstance(payload, str):
+            # bool("false") is True, so parse the string instead of casting it.
+            # Anything that is not true/false is left as-is for validation to reject.
+            normalized = payload.strip().lower()
+            if normalized == "true":
+                return True
+            if normalized == "false":
+                return False
+            return payload
+        return coerce(payload, bool)
     elif schema_type == SimpleTypes.INTEGER:
         if not isinstance(payload, int):
             val = coerce(payload, int)
