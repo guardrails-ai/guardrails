@@ -23,6 +23,7 @@ with open(
 string_schema = {"type": "string"}
 integer_schema = {"type": "integer"}
 float_schema = {"type": "number"}
+boolean_schema = {"type": "boolean"}
 
 
 @pytest.mark.parametrize(
@@ -37,6 +38,20 @@ float_schema = {"type": "number"}
         (integer_schema, "3", 3),
         (integer_schema, 3.1, 3),
         (float_schema, "3", 3.0),
+        (boolean_schema, "true", True),
+        (boolean_schema, "false", False),
+        (boolean_schema, " False ", False),
+        # Not a boolean string, so it is left for validation to reject
+        # instead of being cast to True.
+        (boolean_schema, "yes", "yes"),
+        (
+            {
+                "type": "object",
+                "properties": {"subscribed": {"type": "boolean"}},
+            },
+            {"subscribed": "false"},
+            {"subscribed": False},
+        ),
         (
             choice_case_json_schema,
             {
