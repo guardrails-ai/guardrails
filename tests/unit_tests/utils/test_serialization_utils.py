@@ -49,6 +49,12 @@ class TestSerializeAndDeserialize:
         deserialized_data = deserialize(data, serialized_data)
         assert deserialized_data == data
 
+    def test_set_uses_serialized_payload(self):
+        # The original is only a type template. A merged validator result
+        # can differ from it, and that payload must win.
+        assert deserialize({"a"}, '["b", "c"]') == {"b", "c"}
+        assert deserialize({"a"}, "[]") == set()
+
     def test_dictionary(self):
         data = {"key": "value"}
 
