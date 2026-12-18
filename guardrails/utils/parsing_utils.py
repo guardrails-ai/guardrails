@@ -30,7 +30,18 @@ def has_code_block(
     block_border = "```"
     block_start_border = f"{block_border}{code_type}"
 
-    block_start_index = string_value.find(block_start_border)
+    # Language tags are case-insensitive in markdown fences, and models
+    # regularly emit JSON or Json. The lookahead keeps a longer tag such
+    # as jsonc from counting as json.
+    if code_type:
+        match = regex.search(
+            rf"```{regex.escape(code_type)}(?![A-Za-z0-9])",
+            string_value,
+            flags=regex.IGNORECASE,
+        )
+        block_start_index = match.start() if match else -1
+    else:
+        block_start_index = string_value.find(block_start_border)
     if block_start_index != -1:
         block_end_index = string_value.find(
             block_border, (block_start_index + len(block_start_border))
