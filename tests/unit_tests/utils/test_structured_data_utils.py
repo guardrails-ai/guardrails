@@ -7,6 +7,7 @@ from guardrails.utils.structured_data_utils import (
     json_function_calling_tool,
     schema_to_tool,
     output_format_json_schema,
+    set_additional_properties_false_iteratively,
 )
 
 
@@ -231,3 +232,53 @@ def test_output_format_json_schema():
             "strict": True,
         },
     }
+
+
+def test_output_format_json_schema_preserves_fields_named_like_schema_keywords():
+    class PriceRange(BaseModel):
+        minimum: float = Field(ge=0)
+        maximum: float = Field(le=100)
+        default: float = 5.0
+        properties: str = "usd"
+
+    result = output_format_json_schema(PriceRange)
+    schema = result["json_schema"]["schema"]
+    assert set(schema["properties"].keys()) == {
+        "minimum",
+        "maximum",
+        "default",
+        "properties",
+    }
+    assert schema["required"] == ["minimum", "maximum", "default", "properties"]
+    assert schema["additionalProperties"] is False
+    # Unsupported constraints are stripped from field schemas, not from properties map
+    assert "minimum" not in schema["properties"]["minimum"]
+    assert "maximum" not in schema["properties"]["maximum"]
+    assert "default" not in schema["properties"]["default"]
+    assert "default" not in schema["properties"]["properties"]
+
+
+def test_set_additional_properties_preserves_defs_named_like_schema_keywords():
+    schema = {
+        "type": "object",
+        "properties": {
+            "cfg": {"$ref": "#/$defs/default"},
+        },
+        "$defs": {
+            "default": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+            },
+        },
+    }
+
+    set_additional_properties_false_iteratively(schema)
+
+    assert "default" in schema["$defs"]
+    nested = schema["$defs"]["default"]
+    assert nested["additionalProperties"] is False
+    assert nested["required"] == ["limit"]
+    assert "minimum" not in nested["properties"]["limit"]
+    assert "maximum" not in nested["properties"]["limit"]
