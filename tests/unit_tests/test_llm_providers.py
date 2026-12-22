@@ -247,6 +247,46 @@ def test_hugging_face_model_callable(mocker, model_inputs, tokenizer_call_count)
     assert response.response_token_count is None
 
 
+def test_hugging_face_model_callable_keeps_caller_model_inputs(monkeypatch):
+    import sys
+    import types
+
+    # Stub the heavy optional deps so no model or download is needed.
+    fake_torch = types.ModuleType("torch")
+    fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)  # type: ignore
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "transformers", types.ModuleType("transformers"))
+
+    tokenizer = MagicMock()
+    tokenizer.decode.return_value = "Hello there!"
+    model_generate = MagicMock(return_value=["ignored"])
+
+    ids = [[1, 2, 3]]
+    mask = [[1, 1, 1]]
+    model_inputs = {"input_ids": ids, "attention_mask": mask, "do_sample": True}
+
+    from guardrails.llm_providers import HuggingFaceModelCallable
+
+    response = HuggingFaceModelCallable()(
+        model_generate=model_generate,
+        messages=[{"role": "user", "content": "Hello"}],
+        tokenizer=tokenizer,
+        model_inputs=model_inputs,
+    )
+
+    assert response.output == "Hello there!"
+    generate_kwargs = model_generate.call_args.kwargs
+    assert generate_kwargs["input_ids"] is ids
+    assert generate_kwargs["attention_mask"] is mask
+    assert generate_kwargs["do_sample"] is True
+    # The caller's dict is left untouched.
+    assert model_inputs == {
+        "input_ids": ids,
+        "attention_mask": mask,
+        "do_sample": True,
+    }
+
+
 @pytest.mark.skipif(
     not importlib.util.find_spec("transformers")
     and not importlib.util.find_spec("torch"),
