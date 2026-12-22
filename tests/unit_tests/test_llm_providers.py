@@ -202,6 +202,23 @@ async def test_async_manifest_callable():
     assert response.response_token_count is None
 
 
+def test_hugging_face_model_callable_requires_tokenizer(mocker):
+    mocker.patch.dict(
+        "sys.modules", {"transformers": MagicMock(), "torch": MagicMock()}
+    )
+
+    from guardrails.llm_providers import HuggingFaceModelCallable
+
+    hf_model_callable = HuggingFaceModelCallable()
+    with pytest.raises(PromptCallableException) as excinfo:
+        hf_model_callable(
+            model_generate=MagicMock(),
+            messages=[{"role": "user", "content": "Hello"}],
+        )
+
+    assert "'tokenizer' must be provided" in str(excinfo.value)
+
+
 @pytest.mark.skipif(
     not importlib.util.find_spec("transformers")
     and not importlib.util.find_spec("torch"),

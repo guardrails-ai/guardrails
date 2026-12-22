@@ -15,7 +15,6 @@ from typing import (
 
 from guardrails.prompt import Prompt, Instructions
 
-from guardrails.errors import UserFacingException
 from guardrails.classes.llm.llm_response import LLMResponse
 from guardrails.classes.llm.prompt_callable import (
     CALLABLE_FAILURE_SUFFIX,
@@ -280,12 +279,10 @@ class HuggingFaceModelCallable(PromptCallableBase):
                 "The `torch` package is not installed. Install with `pip install torch`"
             )
         prompt = messages_to_prompt_string(messages)
-        tokenizer = kwargs.pop("tokenizer")
+        tokenizer = kwargs.pop("tokenizer", None)
         if not tokenizer:
-            raise UserFacingException(
-                ValueError(
-                    "'tokenizer' must be provided in order to use Hugging Face models!"
-                )
+            raise PromptCallableException(
+                "'tokenizer' must be provided in order to use Hugging Face models!"
             )
 
         torch_device = "cuda" if torch.cuda.is_available() else "cpu"
