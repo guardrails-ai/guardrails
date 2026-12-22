@@ -297,7 +297,8 @@ class HuggingFaceModelCallable(PromptCallableBase):
         input_values = kwargs.pop("input_values", None)
         input_features = kwargs.pop("input_features", None)
         pixel_values = kwargs.pop("pixel_values", None)
-        model_inputs = kwargs.pop("model_inputs", {})
+        # Copy so the caller's dict is not modified below.
+        model_inputs = dict(kwargs.pop("model_inputs", None) or {})
         if (
             input_ids is None
             and input_values is None
@@ -309,13 +310,20 @@ class HuggingFaceModelCallable(PromptCallableBase):
                 torch_device
             )
         else:
-            model_inputs["input_ids"] = input_ids
-            model_inputs["input_values"] = input_values
-            model_inputs["input_features"] = input_features
-            model_inputs["pixel_values"] = pixel_values
+            # Only override entries of `model_inputs` with explicitly passed
+            # values; setting them unconditionally replaces e.g. a supplied
+            # `input_ids` with None.
+            for key, value in (
+                ("input_ids", input_ids),
+                ("input_values", input_values),
+                ("input_features", input_features),
+                ("pixel_values", pixel_values),
+            ):
+                if value is not None:
+                    model_inputs[key] = value
 
-        do_sample = kwargs.pop("do_sample", None)
-        temperature = kwargs.pop("temperature", None)
+        do_sample = kwargs.pop("do_sample", model_inputs.get("do_sample"))
+        temperature = kwargs.pop("temperature", model_inputs.get("temperature"))
         if not do_sample and temperature == 0:
             temperature = None
 
