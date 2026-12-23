@@ -37,48 +37,51 @@ def postproc_splits(sentences, separator):
 
     # Breaks sometimes missing after "?", "safe" cases
     sentences = re.sub(
-        r"\b([a-z]+\?)\s+([A-Z][a-z]+)\b", rf"\1{separator}\2", sentences
+        r"\b([a-z]+\?)\s+([A-Z][a-z]+)\b", lambda m: m[1] + separator + m[2], sentences
     )
     # Breaks sometimes missing after ".", "safe" cases
     sentences = re.sub(
-        r"\b([a-z]+ \.)\s+([A-Z][a-z]+)\b", rf"\1{separator}\2", sentences
+        r"\b([a-z]+ \.)\s+([A-Z][a-z]+)\b", lambda m: m[1] + separator + m[2], sentences
     )
 
+    marker = re.escape(separator)
     # No breaks producing lines only containing sentence-ending punctuation
-    sentences = re.sub(rf"{separator}([.!?]+){separator}", r"\1" + separator, sentences)
+    sentences = re.sub(
+        rf"{marker}([.!?]+){marker}", lambda m: m[1] + separator, sentences
+    )
 
     # No breaks inside parentheses/brackets
     sentences = replace_til_no_change(
         sentences,
-        r"\[([^\[\]\(\)]*)" + re.escape(separator) + r"([^\[\]\(\)]*)\]",
+        r"\[([^\[\]\(\)]*)" + marker + r"([^\[\]\(\)]*)\]",
         r"[\1 \2]",
     )
     sentences = replace_til_no_change(
         sentences,
-        r"\(([^\[\]\(\)]*)" + re.escape(separator) + r"([^\[\]\(\)]*)\)",
+        r"\(([^\[\]\(\)]*)" + marker + r"([^\[\]\(\)]*)\)",
         r"(\1 \2)",
     )
     # Standard mismatched with possible intervening
     sentences = replace_til_no_change(
         sentences,
-        r"\[([^\[\]]{0,250})" + re.escape(separator) + r"([^\[\]]{0,250})\]",
+        r"\[([^\[\]]{0,250})" + marker + r"([^\[\]]{0,250})\]",
         r"[\1 \2]",
     )
     sentences = replace_til_no_change(
         sentences,
-        r"\(([^\(\)]{0,250})" + re.escape(separator) + r"([^\(\)]{0,250})\)",
+        r"\(([^\(\)]{0,250})" + marker + r"([^\(\)]{0,250})\)",
         r"(\1 \2)",
     )
 
     # Line breaks within quotes
     sentences = replace_til_no_change(
         sentences,
-        r'"([^"\n]{0,250})' + re.escape(separator) + r'([^"\n]{0,250})"',
+        r'"([^"\n]{0,250})' + marker + r'([^"\n]{0,250})"',
         r'"\1 \2"',
     )
     sentences = replace_til_no_change(
         sentences,
-        r"'([^'\n]{0,250})" + re.escape(separator) + r"([^'\n]{0,250})'",
+        r"'([^'\n]{0,250})" + marker + r"([^'\n]{0,250})'",
         r"'\1 \2'",
     )
 
@@ -86,28 +89,28 @@ def postproc_splits(sentences, separator):
     sentences = replace_til_no_change(
         sentences,
         r"\[((?:[^\[\]]|\[[^\[\]]*\]){0,250})"
-        + re.escape(separator)
+        + marker
         + r"((?:[^\[\]]|\[[^\[\]]*\]){0,250})\]",
         r"[\1 \2]",
     )
     sentences = replace_til_no_change(
         sentences,
         r"\(((?:[^\(\)]|\([^\(\)]*\)){0,250})"
-        + re.escape(separator)
+        + marker
         + r"((?:[^\(\)]|\([^\(\)]*\)){0,250})\)",
         r"(\1 \2)",
     )
 
     # No break after periods followed by a non-uppercase "normal word"
-    sentences = re.sub(rf"\.{separator}([a-z]{{3,}}[a-z-]*[ .:,])", r". \1", sentences)
+    sentences = re.sub(rf"\.{marker}([a-z]{{3,}}[a-z-]*[ .:,])", r". \1", sentences)
 
     # No break after a single letter other than I
-    sentences = re.sub(rf"(\b[A-HJ-Z]\.){separator}", r"\1 ", sentences)
+    sentences = re.sub(rf"(\b[A-HJ-Z]\.){marker}", r"\1 ", sentences)
 
     # No break before coordinating conjunctions (CC)
     coordinating_conjunctions = ["and", "or", "but", "nor", "yet"]
     for cc in coordinating_conjunctions:
-        sentences = re.sub(rf"{separator}({cc}\s)", r" \1", sentences)
+        sentences = re.sub(rf"{marker}({cc}\s)", r" \1", sentences)
 
     # No break before prepositions (IN)
     prepositions = [
@@ -136,12 +139,12 @@ def postproc_splits(sentences, separator):
         "whether",
     ]
     for prep in prepositions:
-        sentences = re.sub(rf"{separator}({prep}\s)", r" \1", sentences)
+        sentences = re.sub(rf"{marker}({prep}\s)", r" \1", sentences)
 
     # No sentence breaks in the middle of specific abbreviations
-    sentences = re.sub(rf"(\be\.){separator}(g\.)", r"\1 \2", sentences)
-    sentences = re.sub(rf"(\bi\.){separator}(e\.)", r"\1 \2", sentences)
-    sentences = re.sub(rf"(\bi\.){separator}(v\.)", r"\1 \2", sentences)
+    sentences = re.sub(rf"(\be\.){marker}(g\.)", r"\1 \2", sentences)
+    sentences = re.sub(rf"(\bi\.){marker}(e\.)", r"\1 \2", sentences)
+    sentences = re.sub(rf"(\bi\.){marker}(v\.)", r"\1 \2", sentences)
 
     # No sentence break after specific abbreviations
     abbreviations = [
@@ -191,7 +194,7 @@ def postproc_splits(sentences, separator):
     ]
     for abbr in abbreviations:
         sentences = re.sub(
-            rf"(\b{abbr}){separator}", r"\1", sentences, flags=re.IGNORECASE
+            rf"(\b{abbr}){marker}", r"\1", sentences, flags=re.IGNORECASE
         )
 
     return sentences
@@ -199,6 +202,6 @@ def postproc_splits(sentences, separator):
 
 def split_sentences(text, separator="abcdsentenceseperatordcba"):
     # Use the separator in the regex
-    text = re.sub(r"([?!.])(?=\s|$)", rf"\1{separator}", text)
+    text = re.sub(r"([?!.])(?=\s|$)", lambda m: m[1] + separator, text)
     text = postproc_splits(text, separator)
-    return re.split(rf"\n?{separator} ?\n?", text)
+    return re.split(rf"\n?{re.escape(separator)} ?\n?", text)
