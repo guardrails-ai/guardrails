@@ -313,7 +313,7 @@ The `on-fail-{quality-criteria}` attribute allows specifying the corrective acti
 | `fix`     | Programmatically fix the generated output to meet the quality criteria.  E.g. for the formatter `two-words`, the programatic `fix` simply takes the first 2 words of the generated string.             |
 | `filter`  | Filter the incorrect value. This only filters the field that fails, and will return the rest of the generated output.                                                                                  |
 | `refrain` | Refrain from returning an output. If a formatter has the corrective action refrain, then on failure there will be a `None` output returned instead of the JSON.                                        |
-| `noop`    | Do nothing. The failure will still be recorded in the logs, but no corrective action will be taken.                                                                                                    |
+| `noop` | Log the failure and leave the value unchanged. A failed result can still contain `validated_output`. Check `validation_passed` before using the output. |
 | `exception`  | Raise an exception when validation fails.                                                                                                                                                      |
 | `fix_reask` | First, fix the generated output deterministically, and then rerun validation with the deterministically fixed output. If validation fails, then perform reasking.             |
 
