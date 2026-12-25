@@ -31,10 +31,19 @@ def set_additional_properties_false_iteratively(schema):
             )  # this has to be set
             stack.extend(current["properties"].values())
 
-        for defs_key in ("$defs", "definitions"):
-            defs = current.get(defs_key)
-            if isinstance(defs, dict):
-                stack.extend(defs.values())
+        for map_key in (
+            "$defs",
+            "definitions",
+            "patternProperties",
+            "dependentSchemas",
+        ):
+            mapping = current.get(map_key)
+            if isinstance(mapping, dict):
+                stack.extend(mapping.values())
+
+        dependencies = current.get("dependencies")
+        if isinstance(dependencies, dict):
+            stack.extend(v for v in dependencies.values() if isinstance(v, dict))
 
         if "maximum" in current:
             logger.warning("Property maximum is not supported. Dropping")
@@ -49,9 +58,18 @@ def set_additional_properties_false_iteratively(schema):
         if "additionalProperties" not in current and current.get("type") == "object":
             current["additionalProperties"] = False  # the api needs these set
 
+        items = current.get("items")
+        if isinstance(items, dict):
+            stack.append(items)
+        elif isinstance(items, list):
+            stack.extend(items)
+
         for subschema_key in (
-            "items",
             "additionalProperties",
+            "contains",
+            "propertyNames",
+            "unevaluatedProperties",
+            "unevaluatedItems",
             "not",
             "if",
             "then",

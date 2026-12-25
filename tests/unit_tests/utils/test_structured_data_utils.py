@@ -282,3 +282,56 @@ def test_set_additional_properties_preserves_defs_named_like_schema_keywords():
     assert nested["required"] == ["limit"]
     assert "minimum" not in nested["properties"]["limit"]
     assert "maximum" not in nested["properties"]["limit"]
+
+
+def test_set_additional_properties_descends_into_all_subschema_keywords():
+    def _obj(field_name: str):
+        return {
+            "type": "object",
+            "properties": {
+                field_name: {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "default": 1,
+                }
+            },
+        }
+
+    schema = {
+        "type": "object",
+        "patternProperties": {"^x-": _obj("a")},
+        "dependentSchemas": {"flag": _obj("b")},
+        "dependencies": {
+            "schema_dep": _obj("c"),
+            "prop_dep": ["other_field"],
+        },
+        "contains": _obj("d"),
+        "propertyNames": {"type": "string", "default": "k"},
+        "unevaluatedProperties": _obj("e"),
+        "unevaluatedItems": _obj("f"),
+        "items": [_obj("g"), {"type": "integer", "minimum": 1, "maximum": 5}],
+    }
+
+    set_additional_properties_false_iteratively(schema)
+
+    for sub, field_name in [
+        (schema["patternProperties"]["^x-"], "a"),
+        (schema["dependentSchemas"]["flag"], "b"),
+        (schema["dependencies"]["schema_dep"], "c"),
+        (schema["contains"], "d"),
+        (schema["unevaluatedProperties"], "e"),
+        (schema["unevaluatedItems"], "f"),
+        (schema["items"][0], "g"),
+    ]:
+        assert sub["additionalProperties"] is False
+        assert sub["required"] == [field_name]
+        prop = sub["properties"][field_name]
+        assert "minimum" not in prop
+        assert "maximum" not in prop
+        assert "default" not in prop
+
+    assert schema["dependencies"]["prop_dep"] == ["other_field"]
+    assert "default" not in schema["propertyNames"]
+    assert "minimum" not in schema["items"][1]
+    assert "maximum" not in schema["items"][1]
