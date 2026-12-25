@@ -7,6 +7,7 @@ from guardrails.utils.structured_data_utils import (
     json_function_calling_tool,
     schema_to_tool,
     output_format_json_schema,
+    set_additional_properties_false_iteratively,
 )
 
 
@@ -231,3 +232,106 @@ def test_output_format_json_schema():
             "strict": True,
         },
     }
+
+
+def test_output_format_json_schema_preserves_fields_named_like_schema_keywords():
+    class PriceRange(BaseModel):
+        minimum: float = Field(ge=0)
+        maximum: float = Field(le=100)
+        default: float = 5.0
+        properties: str = "usd"
+
+    result = output_format_json_schema(PriceRange)
+    schema = result["json_schema"]["schema"]
+    assert set(schema["properties"].keys()) == {
+        "minimum",
+        "maximum",
+        "default",
+        "properties",
+    }
+    assert schema["required"] == ["minimum", "maximum", "default", "properties"]
+    assert schema["additionalProperties"] is False
+    # Unsupported constraints are stripped from field schemas, not from properties map
+    assert "minimum" not in schema["properties"]["minimum"]
+    assert "maximum" not in schema["properties"]["maximum"]
+    assert "default" not in schema["properties"]["default"]
+    assert "default" not in schema["properties"]["properties"]
+
+
+def test_set_additional_properties_preserves_defs_named_like_schema_keywords():
+    schema = {
+        "type": "object",
+        "properties": {
+            "cfg": {"$ref": "#/$defs/default"},
+        },
+        "$defs": {
+            "default": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+            },
+        },
+    }
+
+    set_additional_properties_false_iteratively(schema)
+
+    assert "default" in schema["$defs"]
+    nested = schema["$defs"]["default"]
+    assert nested["additionalProperties"] is False
+    assert nested["required"] == ["limit"]
+    assert "minimum" not in nested["properties"]["limit"]
+    assert "maximum" not in nested["properties"]["limit"]
+
+
+def test_set_additional_properties_descends_into_all_subschema_keywords():
+    def _obj(field_name: str):
+        return {
+            "type": "object",
+            "properties": {
+                field_name: {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "default": 1,
+                }
+            },
+        }
+
+    schema = {
+        "type": "object",
+        "patternProperties": {"^x-": _obj("a")},
+        "dependentSchemas": {"flag": _obj("b")},
+        "dependencies": {
+            "schema_dep": _obj("c"),
+            "prop_dep": ["other_field"],
+        },
+        "contains": _obj("d"),
+        "propertyNames": {"type": "string", "default": "k"},
+        "unevaluatedProperties": _obj("e"),
+        "unevaluatedItems": _obj("f"),
+        "items": [_obj("g"), {"type": "integer", "minimum": 1, "maximum": 5}],
+    }
+
+    set_additional_properties_false_iteratively(schema)
+
+    for sub, field_name in [
+        (schema["patternProperties"]["^x-"], "a"),
+        (schema["dependentSchemas"]["flag"], "b"),
+        (schema["dependencies"]["schema_dep"], "c"),
+        (schema["contains"], "d"),
+        (schema["unevaluatedProperties"], "e"),
+        (schema["unevaluatedItems"], "f"),
+        (schema["items"][0], "g"),
+    ]:
+        assert sub["additionalProperties"] is False
+        assert sub["required"] == [field_name]
+        prop = sub["properties"][field_name]
+        assert "minimum" not in prop
+        assert "maximum" not in prop
+        assert "default" not in prop
+
+    assert schema["dependencies"]["prop_dep"] == ["other_field"]
+    assert "default" not in schema["propertyNames"]
+    assert "minimum" not in schema["items"][1]
+    assert "maximum" not in schema["items"][1]

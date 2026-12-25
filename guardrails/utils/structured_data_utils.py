@@ -22,32 +22,67 @@ def set_additional_properties_false_iteratively(schema):
     stack = [schema]
     while stack:
         current = stack.pop()
-        if isinstance(current, dict):
-            if "properties" in current:
-                current["required"] = list(
-                    current["properties"].keys()
-                )  # this has to be set
-            if "maximum" in current:
-                logger.warn("Property maximum is not supported. Dropping")
-                current.pop("maximum")  # the api does not like these set
-            if "minimum" in current:
-                logger.warn("Property maximum is not supported. Dropping")
-                current.pop("minimum")  # the api does not like these set
-            if "default" in current:
-                logger.warn("Property default is not supported. Marking field Required")
-                current.pop("default")  # the api does not like these set
-            for prop in current.values():
-                stack.append(prop)
-        elif isinstance(current, list):
-            for prop in current:
-                stack.append(prop)
-        if (
-            isinstance(current, dict)
-            and "additionalProperties" not in current
-            and "type" in current
-            and current["type"] == "object"
+        if not isinstance(current, dict):
+            continue
+
+        if "properties" in current and isinstance(current["properties"], dict):
+            current["required"] = list(
+                current["properties"].keys()
+            )  # this has to be set
+            stack.extend(current["properties"].values())
+
+        for map_key in (
+            "$defs",
+            "definitions",
+            "patternProperties",
+            "dependentSchemas",
         ):
+            mapping = current.get(map_key)
+            if isinstance(mapping, dict):
+                stack.extend(mapping.values())
+
+        dependencies = current.get("dependencies")
+        if isinstance(dependencies, dict):
+            stack.extend(v for v in dependencies.values() if isinstance(v, dict))
+
+        if "maximum" in current:
+            logger.warning("Property maximum is not supported. Dropping")
+            current.pop("maximum")  # the api does not like these set
+        if "minimum" in current:
+            logger.warning("Property minimum is not supported. Dropping")
+            current.pop("minimum")  # the api does not like these set
+        if "default" in current:
+            logger.warning("Property default is not supported. Marking field Required")
+            current.pop("default")  # the api does not like these set
+
+        if "additionalProperties" not in current and current.get("type") == "object":
             current["additionalProperties"] = False  # the api needs these set
+
+        items = current.get("items")
+        if isinstance(items, dict):
+            stack.append(items)
+        elif isinstance(items, list):
+            stack.extend(items)
+
+        for subschema_key in (
+            "additionalProperties",
+            "contains",
+            "propertyNames",
+            "unevaluatedProperties",
+            "unevaluatedItems",
+            "not",
+            "if",
+            "then",
+            "else",
+        ):
+            subschema = current.get(subschema_key)
+            if isinstance(subschema, dict):
+                stack.append(subschema)
+
+        for list_key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+            subschemas = current.get(list_key)
+            if isinstance(subschemas, list):
+                stack.extend(subschemas)
 
 
 def json_function_calling_tool(
