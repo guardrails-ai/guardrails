@@ -63,6 +63,24 @@ Here is the data you requested
 { "a": 1 , "b": { "c": [{"d": 2}, {"e": 3}]}}
 """
 
+text_with_array_no_code_block = """
+Here is the data you requested
+
+["alpha", {"nested": [1, 2]}, "closing ] in a string"]
+"""
+
+text_with_invalid_array_prefix = """
+Use [this format] for the result:
+
+{"a": 1}
+"""
+
+text_with_invalid_array_prefix_then_array = """
+Use [this format] for the result:
+
+[1, 2]
+"""
+
 text_with_json_code_block = """
 Here is the data you requested
 
@@ -85,6 +103,13 @@ codeblock_inside_json = json.dumps({"data": 'hello ```json\n{"foo":"<...>"}\n```
         (anonymous_code_block, {"a": 1}, None),
         (no_code_block, {"a": 1}, None),
         (text_with_no_code_block, {"a": 1, "b": {"c": [{"d": 2}, {"e": 3}]}}, None),
+        (
+            text_with_array_no_code_block,
+            ["alpha", {"nested": [1, 2]}, "closing ] in a string"],
+            None,
+        ),
+        (text_with_invalid_array_prefix, {"a": 1}, None),
+        (text_with_invalid_array_prefix_then_array, [1, 2], None),
         (text_with_json_code_block, {"a": 1}, None),
         (
             codeblock_inside_json,

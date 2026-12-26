@@ -94,6 +94,22 @@ def extract_json_from_ouput(
         if has_block and block_start is not None and block_end is not None:
             extracted_code_block = get_code_block(output, block_start, block_end)
         else:
+            json_start = output.find("{")
+            array_start = output.find("[")
+            if array_start >= 0 and (json_start < 0 or array_start < json_start):
+                decoder = json.JSONDecoder(strict=False)
+                for start, char in enumerate(output[array_start:], array_start):
+                    if char == "{":
+                        break
+                    if char != "[":
+                        continue
+                    try:
+                        decoded, _ = decoder.raw_decode(output, start)
+                    except json.decoder.JSONDecodeError:
+                        continue
+                    if isinstance(decoded, list):
+                        return decoded, None
+
             json_pattern = regex.compile(r"\{(?:[^{}]+|\{(?:(?R)|[^{}]+)*\})*\}")
             json_groups = json_pattern.findall(output)
             json_start, json_end = output.find("{"), output.rfind("}")
