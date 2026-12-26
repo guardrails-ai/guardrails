@@ -81,6 +81,12 @@ Use [this format] for the result:
 [1, 2]
 """
 
+text_with_braced_array_prefix_then_array = """
+See the note [draft {internal}] then the payload:
+
+[1, 2, 3]
+"""
+
 text_with_json_code_block = """
 Here is the data you requested
 
@@ -110,6 +116,7 @@ codeblock_inside_json = json.dumps({"data": 'hello ```json\n{"foo":"<...>"}\n```
         ),
         (text_with_invalid_array_prefix, {"a": 1}, None),
         (text_with_invalid_array_prefix_then_array, [1, 2], None),
+        (text_with_braced_array_prefix_then_array, [1, 2, 3], None),
         (text_with_json_code_block, {"a": 1}, None),
         (
             codeblock_inside_json,

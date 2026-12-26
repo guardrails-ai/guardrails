@@ -99,9 +99,7 @@ def extract_json_from_ouput(
             if array_start >= 0 and (json_start < 0 or array_start < json_start):
                 decoder = json.JSONDecoder(strict=False)
                 for start, char in enumerate(output[array_start:], array_start):
-                    if char == "{":
-                        break
-                    if char != "[":
+                    if char not in "[{":
                         continue
                     try:
                         decoded, _ = decoder.raw_decode(output, start)
@@ -109,6 +107,8 @@ def extract_json_from_ouput(
                         continue
                     if isinstance(decoded, list):
                         return decoded, None
+                    if isinstance(decoded, dict):
+                        break
 
             json_pattern = regex.compile(r"\{(?:[^{}]+|\{(?:(?R)|[^{}]+)*\})*\}")
             json_groups = json_pattern.findall(output)
