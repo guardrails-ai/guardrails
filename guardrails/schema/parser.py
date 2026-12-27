@@ -1,3 +1,4 @@
+from functools import partial
 import jsonref
 from typing import Any, Dict, List, Optional, Set, Union, cast
 
@@ -74,6 +75,7 @@ def _get_all_paths(
     json_schema: Dict[str, Any],
     *,
     paths: Optional[Set[str]] = None,
+    patterns: Optional[Dict[str, Set[str]]] = None,
     json_path: str = "$",
 ) -> Set[str]:
     if not paths:
@@ -81,11 +83,17 @@ def _get_all_paths(
     # Append the parent path for this iteration
     paths.add(json_path)
 
+    # Patterns apply to individual keys, not to the dotted path.
+    visit = partial(_get_all_paths, paths=paths, patterns=patterns)
+    key_patterns = json_schema.get("patternProperties", {})
+    if patterns is not None and key_patterns:
+        patterns.setdefault(json_path, set()).update(key_patterns)
+
     # Object Schema
     schema_properties: Dict[str, Any] = json_schema.get("properties", {})
     for k, v in schema_properties.items():
         child_path = f"{json_path}.{k}"
-        _get_all_paths(v, paths=paths, json_path=child_path)
+        visit(v, json_path=child_path)
 
     ## Object Schema allows anonymous properties
     additional_properties: Dict[str, Any] = json_schema.get(
@@ -95,8 +103,17 @@ def _get_all_paths(
     # NOTE: Technically we should check for schema compositions
     #   that would yield an object as well,
     #   but the case below is a known fault of Pydantic.
+    # A pattern-only closed object has a defined key space even though
+    # there are no literal property names to put in the path set.
+    pattern_only_closed = (
+        patterns is not None
+        and bool(key_patterns)
+        and json_schema.get("additionalProperties") is False
+    )
     if additional_properties or (
-        not json_schema.get("properties") and schema_type == SimpleTypes.OBJECT
+        not json_schema.get("properties")
+        and schema_type == SimpleTypes.OBJECT
+        and not pattern_only_closed
     ):
         wildcard_path = f"{json_path}.*"
         paths.add(wildcard_path)
@@ -104,33 +121,33 @@ def _get_all_paths(
     # Array Schema
     schema_items = json_schema.get("items", {})
     if schema_items:
-        _get_all_paths(schema_items, paths=paths, json_path=json_path)
+        visit(schema_items, json_path=json_path)
 
     # Conditional SubSchema
     if_block: Dict[str, Any] = json_schema.get("if", {})
     if if_block:
-        _get_all_paths(if_block, paths=paths, json_path=json_path)
+        visit(if_block, json_path=json_path)
 
     then_block: Dict[str, Any] = json_schema.get("then", {})
     if then_block:
-        _get_all_paths(then_block, paths=paths, json_path=json_path)
+        visit(then_block, json_path=json_path)
 
     else_block: Dict[str, Any] = json_schema.get("else", {})
     if else_block:
-        _get_all_paths(else_block, paths=paths, json_path=json_path)
+        visit(else_block, json_path=json_path)
 
     # Schema Composition
     oneOf: List[Dict[str, Any]] = json_schema.get("oneOf", [])
     for sub_schema in oneOf:
-        _get_all_paths(sub_schema, paths=paths, json_path=json_path)
+        visit(sub_schema, json_path=json_path)
 
     anyOf: List[Dict[str, Any]] = json_schema.get("anyOf", [])
     for sub_schema in anyOf:
-        _get_all_paths(sub_schema, paths=paths, json_path=json_path)
+        visit(sub_schema, json_path=json_path)
 
     allOf: List[Dict[str, Any]] = json_schema.get("allOf", [])
     for sub_schema in allOf:
-        _get_all_paths(sub_schema, paths=paths, json_path=json_path)
+        visit(sub_schema, json_path=json_path)
 
     return paths
 
@@ -139,9 +156,16 @@ def get_all_paths(
     json_schema: Dict[str, Any],
     *,
     paths: Optional[Set[str]] = None,
+    patterns: Optional[Dict[str, Set[str]]] = None,
     json_path: str = "$",
 ) -> Set[str]:
     """Takes a JSON Schema and returns all possible JSONPaths within that
-    schema."""
+    schema.
+
+    When supplied, populate patterns with key expressions grouped by
+    their parent path instead of treating closed pattern maps as wildcards.
+    """
     dereferenced_schema = cast(Dict[str, Any], jsonref.replace_refs(json_schema))
-    return _get_all_paths(dereferenced_schema, paths=paths, json_path=json_path)
+    return _get_all_paths(
+        dereferenced_schema, paths=paths, patterns=patterns, json_path=json_path
+    )

@@ -1,3 +1,4 @@
+import re
 import json
 from guardrails.types.simple import SimpleTypes
 import jsonref
@@ -230,36 +231,33 @@ def prune_extra_keys(
     json_path: str = "$",
     all_json_paths: Optional[Set[str]] = None,
 ) -> Union[str, List[Any], Dict[str, Any]]:
-    if all_json_paths is None or not len(all_json_paths):
-        all_json_paths = get_all_paths(schema)
+    """Prune undeclared fields in place before schema validation.
 
-    if isinstance(payload, dict):
-        # Do full lookbehind
-        wildcards: List[str] = [
-            path.split(".*")[0] for path in all_json_paths if ".*" in path
-        ]
-        ancestor_is_wildcard = any(w in json_path for w in wildcards)
-        actual_keys = list(payload.keys())
-        for key in actual_keys:
-            child_path = f"{json_path}.{key}"
-            if child_path not in all_json_paths and not ancestor_is_wildcard:
-                del payload[key]
-            else:
-                prune_extra_keys(
-                    payload=payload.get(key),  # type: ignore
-                    schema=schema,
-                    json_path=child_path,
-                    all_json_paths=all_json_paths,
-                )
-    elif isinstance(payload, list):
-        for item in payload:
-            prune_extra_keys(
-                payload=item,
-                schema=schema,
-                json_path=json_path,
-                all_json_paths=all_json_paths,
-            )
+    A supplied nonempty all_json_paths overrides schema-based discovery.
+    """
+    patterns: Dict[str, Set[str]] = {}
+    paths = all_json_paths or get_all_paths(schema, patterns=patterns)
+    wildcards = [path.split(".*")[0] for path in paths if ".*" in path]
 
+    def prune(value: Any, path: str) -> None:
+        if isinstance(value, list):
+            for item in value:
+                prune(item, path)
+        elif isinstance(value, dict):
+            ancestor_is_wildcard = any(w in path for w in wildcards)
+            key_patterns = patterns.get(path, ())
+            for key in list(value):
+                # Keep the complete value for schema validation. Patterns
+                # can overlap and their subschemas must all be satisfied.
+                if any(re.search(pattern, key) for pattern in key_patterns):
+                    continue
+                child_path = f"{path}.{key}"
+                if child_path not in paths and not ancestor_is_wildcard:
+                    del value[key]
+                else:
+                    prune(value[key], child_path)
+
+    prune(payload, json_path)
     return payload
 
 
@@ -373,7 +371,13 @@ def coerce_property(
     if additional_properties_schema and isinstance(payload, dict):
         declared_properties = properties.keys()
         additional_properties = [
-            key for key in payload.keys() if key not in declared_properties
+            key
+            for key in payload.keys()
+            if key not in declared_properties
+            and not any(
+                re.search(pattern, key)
+                for pattern in schema.get("patternProperties", {})
+            )
         ]
         for prop in additional_properties:
             payload_value = payload.get(prop)
