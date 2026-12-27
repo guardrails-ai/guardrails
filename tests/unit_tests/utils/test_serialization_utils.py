@@ -67,6 +67,13 @@ class TestSerializeAndDeserialize:
         deserialized_data = deserialize(data, serialized_data)
         assert deserialized_data == data
 
+    def test_set_uses_serialized_values(self):
+        original = {"old"}
+
+        deserialized_data = deserialize(original, '["new", "values"]')
+
+        assert deserialized_data == {"new", "values"}
+
     def test_simple_class(self):
         class TestClass:
             def __init__(self, key: str):
