@@ -312,7 +312,7 @@ def _generate_example(
     enum = json_schema.get("enum")
 
     value = None
-    if const:
+    if "const" in json_schema:
         value = const
     elif enum:
         value = gen_from_enum(enum)
