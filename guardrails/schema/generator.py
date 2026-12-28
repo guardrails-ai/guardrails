@@ -154,7 +154,7 @@ def gen_array(
     What we do support:
         - items
         - minItems
-        - maxItem
+        - maxItems
         - uniqueItems
     What we do NOT support:
         - prefixItems
@@ -163,10 +163,10 @@ def gen_array(
     """
     item_schema = schema.get("items", {})
     min_items = schema.get("minItems", 1)
-    max_item = schema.get("maxItem", 2)
+    max_items = schema.get("maxItems", 2)
     unique_items = schema.get("uniqueItems", False)
 
-    gen_amount = randint(min_items, max_item)
+    gen_amount = randint(min_items, max_items)
 
     array_items = []
     while len(array_items) < gen_amount:
