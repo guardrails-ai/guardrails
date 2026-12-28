@@ -1,6 +1,6 @@
 from decimal import Decimal
 import pytest
-from guardrails.schema.generator import gen_num
+from guardrails.schema.generator import generate_example, gen_num
 
 
 @pytest.mark.parametrize(
@@ -29,3 +29,17 @@ def test_gen_num(schema, min, max, multiple, is_int: bool):
     div_result = round(Decimal(result) / Decimal(multiple), 3)
     assert div_result % 1 == 0
     assert isinstance(result, int) is is_int
+
+
+@pytest.mark.parametrize(
+    ("schema_type", "const"),
+    [("boolean", False), ("integer", 0), ("string", "")],
+)
+def test_generate_example_preserves_falsy_const(monkeypatch, schema_type, const):
+    monkeypatch.setattr(
+        "guardrails.schema.generator.gen_from_type", lambda *args, **kwargs: object()
+    )
+    result = generate_example({"type": schema_type, "const": const})
+
+    assert result == const
+    assert type(result) is type(const)
