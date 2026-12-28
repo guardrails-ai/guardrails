@@ -19,6 +19,30 @@ anonymous_code_block = """
 ```
 """
 
+uppercase_json_code_block = """
+```JSON
+{
+    "a": 1
+}
+```
+"""
+
+mixed_case_json_code_block = """
+```Json
+{
+    "a": 1
+}
+```
+"""
+
+json5_code_block = """
+```json5
+{
+    "a": 1
+}
+```
+"""
+
 no_code_block = """
 {
     "a": 1
@@ -82,6 +106,13 @@ codeblock_inside_json = json.dumps({"data": 'hello ```json\n{"foo":"<...>"}\n```
     "llm_ouput,expected_output,expected_error",
     [
         (json_code_block, {"a": 1}, None),
+        (uppercase_json_code_block, {"a": 1}, None),
+        (mixed_case_json_code_block, {"a": 1}, None),
+        (
+            json5_code_block,
+            None,
+            "Expecting value: line 1 column 1 (char 0)",
+        ),
         (anonymous_code_block, {"a": 1}, None),
         (no_code_block, {"a": 1}, None),
         (text_with_no_code_block, {"a": 1, "b": {"c": [{"d": 2}, {"e": 3}]}}, None),
