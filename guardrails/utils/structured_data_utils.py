@@ -54,7 +54,8 @@ def json_function_calling_tool(
     schema: Dict,
     tools: Optional[List] = None,
 ) -> List:
-    tools = tools or []
+    if tools is None:
+        tools = []
     tools.append(schema_to_tool(schema))  # type: ignore
     return tools
 
