@@ -32,7 +32,7 @@ def _resolve_alias(alias: Union[str, AliasPath, AliasChoices]) -> List[str]:
     if isinstance(alias, str):
         aliases.append(alias)
     elif isinstance(alias, AliasPath):
-        aliases.append(".".join(str(alias.path)))
+        aliases.append(".".join(str(part) for part in alias.path))
     elif isinstance(alias, AliasChoices):
         for choice in alias.choices:
             aliases.extend(_resolve_alias(choice))
@@ -40,37 +40,45 @@ def _resolve_alias(alias: Union[str, AliasPath, AliasChoices]) -> List[str]:
     return aliases
 
 
+def _resolve_callable_or_str(
+    alias: Union[str, Callable[[str], str], None], field_name: str
+) -> Optional[str]:
+    if isinstance(alias, str):
+        return alias
+    if callable(alias):
+        return alias(field_name)
+    return None
+
+
 def _collect_aliases(
     field: Union[FieldInfo, AliasGenerator], field_name: str, model: Type[BaseModel]
 ) -> List[str]:
-    aliases = []
+    aliases: List[str] = []
 
-    if field.alias:
-        if isinstance(field.alias, str):
-            aliases.append(field.alias)
-        elif isinstance(field.alias, Callable):
-            aliases.append(field.alias(field_name))
-
-    if field.serialization_alias:
-        if isinstance(field.serialization_alias, str):
-            aliases.append(field.serialization_alias)
-        elif isinstance(field.serialization_alias, Callable):
-            aliases.append(field.serialization_alias(field_name))
+    for attr in (field.alias, field.serialization_alias):
+        resolved = _resolve_callable_or_str(attr, field_name)
+        if resolved:
+            aliases.append(resolved)
 
     if field.validation_alias:
-        if isinstance(field.validation_alias, Callable):
-            aliases.extend(_resolve_alias(field.validation_alias(field_name)))
-        else:
-            aliases.extend(_resolve_alias(field.validation_alias))
+        validation_alias = (
+            field.validation_alias(field_name)
+            if callable(field.validation_alias)
+            else field.validation_alias
+        )
+        if validation_alias:
+            aliases.extend(_resolve_alias(validation_alias))
 
-    alias_generator = model.model_config.get("alias_generator")
-    if alias_generator:
-        if isinstance(alias_generator, Callable):
-            aliases.append(alias_generator(field_name))
-        elif isinstance(alias_generator, AliasGenerator):
-            return _collect_aliases(alias_generator, field_name, model)
+    if isinstance(field, FieldInfo):
+        alias_generator = model.model_config.get("alias_generator")
+        if isinstance(alias_generator, AliasGenerator):
+            aliases.extend(_collect_aliases(alias_generator, field_name, model))
+        elif alias_generator:
+            resolved = _resolve_callable_or_str(alias_generator, field_name)
+            if resolved:
+                aliases.append(resolved)
 
-    return aliases
+    return list(dict.fromkeys(aliases))
 
 
 def is_base_model_type(any_type: Any) -> bool:
@@ -210,8 +218,7 @@ def extract_validators(
                     for v in validators
                 ]
                 validator_instances.extend([v for v in validator_list if v is not None])
-            all_paths = [field_path]
-            all_paths.extend(alias_paths)
+            all_paths = list(dict.fromkeys([field_path, *alias_paths]))
             for path in all_paths:
                 entry = processed_schema.validator_map.get(path, [])
                 entry.extend(validator_instances)
