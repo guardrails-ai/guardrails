@@ -1,6 +1,6 @@
 from decimal import Decimal
 import pytest
-from guardrails.schema.generator import gen_num
+from guardrails.schema.generator import gen_array, gen_num
 
 
 @pytest.mark.parametrize(
@@ -29,3 +29,11 @@ def test_gen_num(schema, min, max, multiple, is_int: bool):
     div_result = round(Decimal(result) / Decimal(multiple), 3)
     assert div_result % 1 == 0
     assert isinstance(result, int) is is_int
+
+
+def test_gen_array_respects_max_items(monkeypatch):
+    monkeypatch.setattr("guardrails.schema.generator.randint", lambda low, high: high)
+
+    result = gen_array({"items": {"type": "string"}, "minItems": 1, "maxItems": 1})
+
+    assert len(result) == 1
