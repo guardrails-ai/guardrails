@@ -1,4 +1,5 @@
 import json
+import re
 from guardrails.types.simple import SimpleTypes
 import jsonref
 import regex
@@ -12,6 +13,15 @@ from guardrails.utils.safe_get import safe_get
 
 
 ### String to Dictionary Parsing ###
+def _code_block_start_pattern(code_type: str) -> "re.Pattern[str]":
+    # Markdown fence info strings are case-insensitive, so ```JSON and
+    # ```Json are the same block type as ```json. The negative lookahead
+    # keeps a longer info string such as ```json5 from matching "json".
+    if code_type:
+        return re.compile(rf"```[ \t]*{re.escape(code_type)}(?![\w-])", re.IGNORECASE)
+    return re.compile(r"```")
+
+
 def has_code_block(
     string_value: str, code_type: str = ""
 ) -> Tuple[bool, Optional[int], Optional[int]]:
@@ -28,13 +38,10 @@ def has_code_block(
         int: The ending index of the code block.
     """  # noqa
     block_border = "```"
-    block_start_border = f"{block_border}{code_type}"
-
-    block_start_index = string_value.find(block_start_border)
-    if block_start_index != -1:
-        block_end_index = string_value.find(
-            block_border, (block_start_index + len(block_start_border))
-        )
+    start_match = _code_block_start_pattern(code_type).search(string_value)
+    if start_match is not None:
+        block_start_index = start_match.start()
+        block_end_index = string_value.find(block_border, start_match.end())
         return (
             (True, block_start_index, block_end_index)
             if block_end_index != -1
@@ -60,10 +67,8 @@ def get_code_block(
     """  # noqa
     trimmed_input = string_value
 
-    block_border = "```"
-    block_start_border = f"{block_border}{code_type}"
-
-    start_index = start + len(block_start_border)
+    start_match = _code_block_start_pattern(code_type or "").match(trimmed_input, start)
+    start_index = start_match.end() if start_match is not None else start
 
     contents = trimmed_input[start_index:end]
 
