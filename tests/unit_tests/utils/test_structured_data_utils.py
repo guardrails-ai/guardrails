@@ -147,6 +147,16 @@ def test_json_function_calling_tool():
     ]
 
 
+def test_json_function_calling_tool_appends_to_empty_tools_list():
+    schema = pydantic_model_to_schema(Person)
+    tools = []
+
+    result = json_function_calling_tool(schema.json_schema, tools)
+
+    assert result is tools
+    assert len(tools) == 1
+
+
 def test_output_format_json_schema():
     schema = output_format_json_schema(Schedule)
     assert schema == {
