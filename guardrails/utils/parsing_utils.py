@@ -278,9 +278,42 @@ def try_json_parse(value: str) -> Any:
         return value
 
 
+def _matches_simple_type(payload: Any, schema_type: Union[SimpleTypes, str]) -> bool:
+    if schema_type == SimpleTypes.ARRAY:
+        return isinstance(payload, list)
+    if schema_type == SimpleTypes.BOOLEAN:
+        return isinstance(payload, bool)
+    if schema_type == SimpleTypes.INTEGER:
+        return isinstance(payload, int) and not isinstance(payload, bool)
+    if schema_type == SimpleTypes.NULL:
+        return payload is None
+    if schema_type == SimpleTypes.NUMBER:
+        return isinstance(payload, (int, float)) and not isinstance(payload, bool)
+    if schema_type == SimpleTypes.OBJECT:
+        return isinstance(payload, dict)
+    if schema_type == SimpleTypes.STRING:
+        return isinstance(payload, str)
+    return False
+
+
 def coerce_to_type(
-    payload: Union[str, List[Any], Dict[str, Any], Any], schema_type: SimpleTypes
+    payload: Union[str, List[Any], Dict[str, Any], Any],
+    schema_type: Union[SimpleTypes, str, List[Union[SimpleTypes, str]]],
 ) -> Any:
+    if isinstance(schema_type, list):
+        if any(_matches_simple_type(payload, t) for t in schema_type):
+            return payload
+
+        non_null_types = [t for t in schema_type if t != SimpleTypes.NULL]
+        for target_type in non_null_types:
+            coerced = coerce_to_type(payload, target_type)
+            if _matches_simple_type(coerced, target_type):
+                return coerced
+
+        if schema_type and not non_null_types:
+            return None
+        return payload
+
     if schema_type == SimpleTypes.ARRAY:
         if isinstance(payload, str):
             payload = try_json_parse(payload)
@@ -292,14 +325,14 @@ def coerce_to_type(
             return coerce(payload, bool)
         return payload
     elif schema_type == SimpleTypes.INTEGER:
-        if not isinstance(payload, int):
+        if not isinstance(payload, int) or isinstance(payload, bool):
             val = coerce(payload, int)
             return val
         return payload
     elif schema_type == SimpleTypes.NULL:
         return None
     elif schema_type == SimpleTypes.NUMBER:
-        if not isinstance(payload, float):
+        if not isinstance(payload, float) or isinstance(payload, bool):
             return coerce(payload, float)
         return payload
     elif schema_type == SimpleTypes.OBJECT:
@@ -312,6 +345,7 @@ def coerce_to_type(
         if not isinstance(payload, str) and not isinstance(payload, (list, dict)):
             return coerce(payload, str)
         return payload
+    return payload
 
 
 def coerce_property(

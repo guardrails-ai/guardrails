@@ -1,7 +1,9 @@
 import json
 import pytest
 
+from guardrails import Guard
 from guardrails.utils.parsing_utils import (
+    coerce_types,
     get_code_block,
     has_code_block,
     prune_extra_keys,
@@ -191,3 +193,56 @@ with open(
 def test_prune_extra_keys(schema, payload, pruned_payload):
     actual = prune_extra_keys(payload, schema)
     assert actual == pruned_payload
+
+
+@pytest.mark.parametrize(
+    "field_type,given,expected",
+    [
+        (["string"], "hello", "hello"),
+        (["string", "null"], "hello", "hello"),
+        (["string", "null"], None, None),
+        (["integer"], 42, 42),
+        (["integer", "null"], 42, 42),
+        (["integer", "null"], "42", 42),
+        (["integer", "string"], 42, 42),
+        (["integer", "string"], "hello", "hello"),
+        (["integer", "boolean"], True, True),
+        (["number", "null"], 3.14, 3.14),
+        (["array", "null"], ["a", "b"], ["a", "b"]),
+        (["object", "null"], {"k": "v"}, {"k": "v"}),
+        (["null"], "ignored", None),
+    ],
+)
+def test_coerce_types_array_valued_type(field_type, given, expected):
+    schema = {
+        "type": "object",
+        "properties": {"answer": {"type": field_type}},
+        "required": ["answer"],
+    }
+    coerced = coerce_types({"answer": given}, schema)
+    assert coerced["answer"] == expected
+    assert type(coerced["answer"]) is type(expected)
+
+
+@pytest.mark.parametrize(
+    "field_type,payload",
+    [
+        (["string"], {"answer": "hello"}),
+        (["string", "null"], {"answer": "hello"}),
+        (["integer"], {"answer": 42}),
+        (["integer", "null"], {"answer": 42}),
+    ],
+)
+def test_guard_parse_preserves_valid_array_valued_type(field_type, payload):
+    schema = {
+        "type": "object",
+        "properties": {"answer": {"type": field_type}},
+        "required": ["answer"],
+    }
+    guard = Guard(output_schema=schema, use_server=False)
+    guard.configure(allow_metrics_collection=False)
+
+    result = guard.parse(json.dumps(payload), num_reasks=0)
+
+    assert result.validation_passed is True
+    assert result.validated_output == payload
